@@ -3,32 +3,25 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 11,
-    "insertions": 883,
+    "files_changed": 4,
+    "insertions": 296,
     "deletions": 8,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/audio.rs",
-      "src/cli.rs",
-      "src/config.rs",
-      "src/keyboard.rs",
-      "src/logging.rs",
-      "src/sound.rs",
-      "src/tui.rs",
-      "src/vocab.rs",
-      "src/wav.rs",
-      "src/whisper.rs"
+      "Cargo.lock",
+      "Cargo.toml",
+      "src/cli.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-tests-changes",
-      "content": "Modified 11 files (+883, -8): .hence/context-manifest.json, src/audio.rs, src/cli.rs, src/config.rs, src/keyboard.rs and 6 more",
+      "key": "task-main-loop-changes",
+      "content": "Modified 4 files (+296, -8): .hence/context-manifest.json, Cargo.lock, Cargo.toml, src/cli.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/tests-v1",
-  "evaluated_at": "2026-02-18T10:16:33Z"
+  "branch_name": "hence/main-loop-v1",
+  "evaluated_at": "2026-02-18T10:22:36Z"
 }
