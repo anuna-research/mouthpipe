@@ -148,6 +148,16 @@ fn listen_mode() -> i32 {
         .expect("failed to set Ctrl+C handler");
     }
 
+    // Check accessibility permission, prompt if needed (REQ-011)
+    if !keyboard::check_accessibility(true) {
+        println!(
+            "  {}",
+            "Waiting for Accessibility permission — grant it in the dialog, then restart blurt."
+                .with(theme.accent)
+        );
+        return 1;
+    }
+
     // Start global keyboard listener (blocks main thread)
     let on_press = {
         let recorder = Arc::clone(&recorder);

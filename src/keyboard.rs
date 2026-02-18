@@ -5,6 +5,54 @@ use rdev::{Event, EventType, Key, listen};
 // REQ-010: Global Keyboard Listener
 // REQ-011: Accessibility Permission
 
+// macOS Accessibility API — triggers the native permission prompt
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kAXTrustedCheckOptionPrompt: *const std::ffi::c_void;
+    static kCFBooleanTrue: *const std::ffi::c_void;
+    static kCFTypeDictionaryKeyCallBacks: u8;
+    static kCFTypeDictionaryValueCallBacks: u8;
+    fn CFDictionaryCreate(
+        allocator: *const std::ffi::c_void,
+        keys: *const *const std::ffi::c_void,
+        values: *const *const std::ffi::c_void,
+        num_values: isize,
+        key_callbacks: *const u8,
+        value_callbacks: *const u8,
+    ) -> *const std::ffi::c_void;
+    fn CFRelease(cf: *const std::ffi::c_void);
+}
+
+/// Checks whether the process has accessibility permission.
+/// If `prompt` is true and permission is not granted, shows the native macOS
+/// dialog asking the user to enable it in System Settings.
+pub fn check_accessibility(prompt: bool) -> bool {
+    unsafe {
+        if !prompt {
+            return AXIsProcessTrustedWithOptions(std::ptr::null());
+        }
+
+        let keys = [kAXTrustedCheckOptionPrompt];
+        let values = [kCFBooleanTrue];
+        let options = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            &raw const kCFTypeDictionaryKeyCallBacks,
+            &raw const kCFTypeDictionaryValueCallBacks,
+        );
+        let trusted = AXIsProcessTrustedWithOptions(options);
+        CFRelease(options);
+        trusted
+    }
+}
+
 /// Default shortcut: right Command held.
 pub const SHORTCUT: &[&str] = &["cmd_r"];
 
