@@ -1,17 +1,17 @@
 {
-  "task_id": "wav-io",
+  "task_id": "cli",
   "token_budget": 8000,
-  "tokens_used": 615,
+  "tokens_used": 642,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "WAV file writing via hound crate, f32-to-i16 conversion. See REQ-006.",
-      "token_cost": 17,
+      "content": "CLI via clap derive: default listen mode, add/rm/vocab/log/help/--version subcommands. See REQ-014.",
+      "token_cost": 24,
       "priority": "PlanMeta"
     },
     {
       "source": "memory/episodic/task-spec-changes",
-      "content": "Modified 1 files (+20, -2): .hence/context-manifest.json",
+      "content": "Modified 1 files (+12, -6): .hence/context-manifest.json",
       "token_cost": 14,
       "priority": "AgentMemory"
     },
@@ -28,6 +28,12 @@
       "priority": "AgentMemory"
     },
     {
+      "source": "memory/episodic/task-wav-io-changes",
+      "content": "Modified 3 files (+147, -9): .hence/context-manifest.json, src/main.rs, src/wav.rs",
+      "token_cost": 20,
+      "priority": "AgentMemory"
+    },
+    {
       "source": "repo-context/CLAUDE.md",
       "content": "# CLAUDE.md — blurt (Rust)\n\n## Project Overview\n\nBlurt is an on-device speech-to-text tool for macOS Apple Silicon. Hold right ⌘, speak, release — transcribed text is pasted at cursor. This is a Rust port of the Python version, targeting a single static binary with native performance via whisper.cpp.\n\nSee `docs/SPEC-001.md` for the full specification.\n\n## Build & Test\n\n```bash\ncargo build              # debug build\ncargo build --release    # release build (LTO + strip)\ncargo test               # run all tests\ncargo clippy             # lint\ncargo fmt --check        # format check\n```\n\n## Architecture\n\n- **Single binary** — all modules compiled into one executable\n- **whisper-rs** — Rust bindings to whisper.cpp for transcription (Metal-accelerated)\n- **cpal** — cross-platform audio capture (16kHz mono f32)\n- **rdev** — global keyboard listener (right ⌘ hold-to-record)\n- **crossterm** — terminal styling (ANSI colors, spinners, tables)\n- **hound** — WAV file I/O (16-bit PCM)\n- **clap** — CLI argument parsing (derive API)\n- **serde/serde_json** — JSONL log serialization\n- **dirs** — `~/.blurt/` path resolution\n- **chrono** — UTC timestamps for logs and filenames\n\n## Key Conventions\n\n- **macOS-only**: uses `pbcopy`, `pbpaste`, `osascript`, `afplay` via subprocess\n- **Data dir**: `~/.blurt/` — contains `blurts.jsonl`, `audio/`, `vocab.txt`, `models/`\n- **Model**: `~/.blurt/models/ggml-large-v3-turbo.bin` (whisper.cpp GGML format)\n- **Audio format**: 16kHz mono, f32 in memory, 16-bit PCM WAV on disk\n- **Data compatibility**: all file formats (JSONL, WAV, vocab.txt) must be byte-compatible with the Python version\n- **Two mutexes**: main lock (recording state) and model lock (whisper model). Never hold both simultaneously.\n- **Sound files**: embedded via `include_bytes!`, played with `afplay`\n- **Timestamps**: UTC, ISO 8601 with `+00:00` suffix (not `Z`)\n\n## Code Style\n\n- Use `cargo fmt` formatting (rustfmt defaults)\n- Use `cargo clippy` with no warnings\n- Prefer `thiserror` or plain enums for error types\n- Keep modules focused — one concern per module\n- Tests go in `#[cfg(test)] mod tests` within each module\n",
       "token_cost": 542,
@@ -35,5 +41,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T05:30:18Z"
+  "constructed_at": "2026-02-18T09:25:23Z"
 }
