@@ -3,22 +3,32 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 1,
-    "insertions": 5,
-    "deletions": 5,
+    "files_changed": 11,
+    "insertions": 883,
+    "deletions": 8,
     "file_list": [
-      ".hence/context-manifest.json"
+      ".hence/context-manifest.json",
+      "src/audio.rs",
+      "src/cli.rs",
+      "src/config.rs",
+      "src/keyboard.rs",
+      "src/logging.rs",
+      "src/sound.rs",
+      "src/tui.rs",
+      "src/vocab.rs",
+      "src/wav.rs",
+      "src/whisper.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-hallucination-detect-changes",
-      "content": "Modified 1 files (+5, -5): .hence/context-manifest.json",
+      "key": "task-tests-changes",
+      "content": "Modified 11 files (+883, -8): .hence/context-manifest.json, src/audio.rs, src/cli.rs, src/config.rs, src/keyboard.rs and 6 more",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/hallucination-detect-v1",
-  "evaluated_at": "2026-02-18T10:08:14Z"
+  "branch_name": "hence/tests-v1",
+  "evaluated_at": "2026-02-18T10:16:33Z"
 }
