@@ -1,0 +1,321 @@
+;; IMPL-001: Port Blurt to Rust
+;; See docs/SPEC-001.md for full specification, requirements, and ADRs.
+
+(meta plan
+  (id "IMPL-001")
+  (title "Port Blurt to Rust")
+  (version "1.0.0")
+  (status "active")
+  (created "2026-02-18")
+  (author "agent:architect")
+  (spec "SPEC-001")
+  (description "Port blurt (macOS on-device speech-to-text) from Python to Rust. Single binary, whisper.cpp via whisper-rs, cpal audio, rdev hotkeys."))
+
+;; --- Agents ---
+
+(given agent-architect-available)
+(given agent-rustdev-available)
+(given agent-qa-available)
+
+;; ============================================================================
+;; Phase 1 - Foundation
+;; ============================================================================
+
+(given task-spec)
+(given task-project-setup)
+(given no-deps-spec)
+(given no-deps-project-setup)
+
+(meta task-spec
+  (phase "1-foundation")
+  (description "Write USDD specification (docs/SPEC-001.md) with REQ, NFR, ADR, CON, TEST identifiers covering all Python features")
+  (acceptance "SPEC-001.md covers all features from blurt.py with traceable requirements"))
+
+(meta task-project-setup
+  (phase "1-foundation")
+  (description "Init Cargo project with deps (whisper-rs, cpal, rdev, clap, serde, hound, crossterm, dirs, chrono), CI, CLAUDE.md")
+  (acceptance "cargo check and cargo clippy pass cleanly"))
+
+(normally r-ready-spec
+  (and task-spec no-deps-spec)
+  ready-spec)
+(normally r-ready-project-setup
+  (and task-project-setup no-deps-project-setup)
+  ready-project-setup)
+
+(normally r-assign-spec-architect
+  (and ready-spec agent-architect-available)
+  assign-to-spec-architect)
+(normally r-assign-project-setup-rustdev
+  (and ready-project-setup agent-rustdev-available)
+  assign-to-project-setup-rustdev)
+
+(meta r-assign-spec-architect
+  (description "Specification work goes to architect")
+  (justification "USDD protocol: architect owns Phase 1"))
+(meta r-assign-project-setup-rustdev
+  (description "Cargo scaffolding goes to Rust developer")
+  (justification "Requires Rust toolchain knowledge"))
+
+;; ============================================================================
+;; Phase 2 - Core Infrastructure
+;; ============================================================================
+
+(given task-config)
+(given task-audio-capture)
+(given task-wav-io)
+
+(meta task-config
+  (phase "2-core-infra")
+  (description "Port config constants and ~/.blurt directory management. See REQ-001 through REQ-003 in SPEC-001.")
+  (acceptance "Config struct, ensure_dirs works, unit tests for path construction"))
+
+(meta task-audio-capture
+  (phase "2-core-infra")
+  (description "Audio recording via cpal at 16kHz mono f32 with thread-safe buffer. See REQ-004, REQ-005.")
+  (acceptance "Records from default mic, start/stop are thread-safe, no glitches"))
+
+(meta task-wav-io
+  (phase "2-core-infra")
+  (description "WAV file writing via hound crate, f32-to-i16 conversion. See REQ-006.")
+  (acceptance "Valid WAV files matching Python output format"))
+
+(normally r-ready-config
+  (and task-config completed-project-setup)
+  ready-config)
+(normally r-ready-audio-capture
+  (and task-audio-capture completed-project-setup)
+  ready-audio-capture)
+(normally r-ready-wav-io
+  (and task-wav-io completed-project-setup)
+  ready-wav-io)
+
+(normally r-assign-config-rustdev
+  (and ready-config agent-rustdev-available)
+  assign-to-config-rustdev)
+(normally r-assign-audio-capture-rustdev
+  (and ready-audio-capture agent-rustdev-available)
+  assign-to-audio-capture-rustdev)
+(normally r-assign-wav-io-rustdev
+  (and ready-wav-io agent-rustdev-available)
+  assign-to-wav-io-rustdev)
+
+;; ============================================================================
+;; Phase 3 - Whisper Integration
+;; ============================================================================
+
+(given task-whisper-load)
+(given task-hallucination-detect)
+(given whisper-is-safety-critical)
+
+(meta task-whisper-load
+  (phase "3-whisper")
+  (description "Integrate whisper.cpp via whisper-rs. Lazy model load, background pre-warm, transcribe wrapper. See REQ-007, REQ-008, ADR-001.")
+  (acceptance "Model downloads on first run, transcription matches Python quality, thread-safe"))
+
+(meta task-hallucination-detect
+  (phase "3-whisper")
+  (description "Port _is_hallucination() plus RMS silence and min-duration checks. See REQ-009.")
+  (acceptance "Unit tests match Python behavior on all edge cases"))
+
+(normally r-ready-whisper-load
+  (and task-whisper-load completed-project-setup completed-config)
+  ready-whisper-load)
+(normally r-ready-hallucination-detect
+  (and task-hallucination-detect completed-whisper-load)
+  ready-hallucination-detect)
+
+(normally r-assign-whisper-load-rustdev
+  (and ready-whisper-load agent-rustdev-available)
+  assign-to-whisper-load-rustdev)
+(normally r-assign-whisper-load-architect
+  (and ready-whisper-load whisper-is-safety-critical agent-architect-available)
+  assign-to-whisper-load-architect)
+(prefer r-assign-whisper-load-architect r-assign-whisper-load-rustdev)
+
+(normally r-assign-hallucination-detect-rustdev
+  (and ready-hallucination-detect agent-rustdev-available)
+  assign-to-hallucination-detect-rustdev)
+
+(meta r-assign-whisper-load-architect
+  (description "Whisper integration reviewed by architect first")
+  (justification "Core transcription accuracy is safety-critical, needs ADR-001 sign-off"))
+
+;; ============================================================================
+;; Phase 4 - System Integration
+;; ============================================================================
+
+(given task-keyboard-listener)
+(given task-clipboard-paste)
+(given task-sound-playback)
+
+(meta task-keyboard-listener
+  (phase "4-system-integration")
+  (description "Global hotkey via rdev. Right Cmd hold-to-record, key normalization, Accessibility permission. See REQ-010, REQ-011, ADR-002.")
+  (acceptance "Detects right Cmd hold/release globally, thread-safe with recording state"))
+
+(meta task-clipboard-paste
+  (phase "4-system-integration")
+  (description "Port paste_transcription: save clipboard, copy text, Cmd+V via osascript, restore clipboard. See REQ-012.")
+  (acceptance "Text appears at cursor in any app, clipboard restored after"))
+
+(meta task-sound-playback
+  (phase "4-system-integration")
+  (description "Async sound playback via afplay subprocess for on/off feedback. See REQ-013.")
+  (acceptance "Sounds play non-blocking on record start/stop"))
+
+(normally r-ready-keyboard-listener
+  (and task-keyboard-listener completed-config completed-audio-capture)
+  ready-keyboard-listener)
+(normally r-ready-clipboard-paste
+  (and task-clipboard-paste completed-project-setup)
+  ready-clipboard-paste)
+(normally r-ready-sound-playback
+  (and task-sound-playback completed-project-setup)
+  ready-sound-playback)
+
+(normally r-assign-keyboard-listener-rustdev
+  (and ready-keyboard-listener agent-rustdev-available)
+  assign-to-keyboard-listener-rustdev)
+(normally r-assign-clipboard-paste-rustdev
+  (and ready-clipboard-paste agent-rustdev-available)
+  assign-to-clipboard-paste-rustdev)
+(normally r-assign-sound-playback-rustdev
+  (and ready-sound-playback agent-rustdev-available)
+  assign-to-sound-playback-rustdev)
+
+;; ============================================================================
+;; Phase 5 - User Interface
+;; ============================================================================
+
+(given task-cli)
+(given task-tui)
+(given task-vocab)
+
+(meta task-cli
+  (phase "5-ui")
+  (description "CLI via clap derive: default listen mode, add/rm/vocab/log/help/--version subcommands. See REQ-014.")
+  (acceptance "All subcommands match Python behavior exactly"))
+
+(meta task-tui
+  (phase "5-ui")
+  (description "Terminal UI via crossterm: ocean/vapor themes, ASCII logo, info grid, stats, spinners, tables. See REQ-015, ADR-003.")
+  (acceptance "Visual output matches Python Rich output in Terminal.app and iTerm2"))
+
+(meta task-vocab
+  (phase "5-ui")
+  (description "Vocab management: load/save ~/.blurt/vocab.txt, build initial_prompt for whisper. See REQ-016.")
+  (acceptance "File format compatible with Python version, prompt fed to transcription"))
+
+(normally r-ready-cli
+  (and task-cli completed-project-setup)
+  ready-cli)
+(normally r-ready-tui
+  (and task-tui completed-project-setup)
+  ready-tui)
+(normally r-ready-vocab
+  (and task-vocab completed-config)
+  ready-vocab)
+
+(normally r-assign-cli-rustdev
+  (and ready-cli agent-rustdev-available)
+  assign-to-cli-rustdev)
+(normally r-assign-tui-rustdev
+  (and ready-tui agent-rustdev-available)
+  assign-to-tui-rustdev)
+(normally r-assign-vocab-rustdev
+  (and ready-vocab agent-rustdev-available)
+  assign-to-vocab-rustdev)
+
+;; ============================================================================
+;; Phase 6 - Orchestration
+;; ============================================================================
+
+(given task-main-loop)
+(given task-jsonl-logging)
+
+(meta task-main-loop
+  (phase "6-orchestration")
+  (description "Wire all modules into main(). CLI dispatch, banner, model pre-warm, keyboard listener loop, Ctrl+C shutdown. See REQ-017.")
+  (acceptance "End-to-end: hold right Cmd, speak, release, text at cursor. Clean shutdown."))
+
+(meta task-jsonl-logging
+  (phase "6-orchestration")
+  (description "JSONL logging (ts, text, audio, duration_s, words) and stats (total words, avg wpm, count). See REQ-018.")
+  (acceptance "File format compatible with Python version, atomic appends"))
+
+(normally r-ready-main-loop
+  (and task-main-loop
+       completed-config
+       completed-audio-capture
+       completed-wav-io
+       completed-whisper-load
+       completed-hallucination-detect
+       completed-keyboard-listener
+       completed-clipboard-paste
+       completed-sound-playback
+       completed-cli
+       completed-tui
+       completed-vocab
+       completed-jsonl-logging)
+  ready-main-loop)
+(normally r-ready-jsonl-logging
+  (and task-jsonl-logging completed-config completed-tui)
+  ready-jsonl-logging)
+
+(normally r-assign-main-loop-rustdev
+  (and ready-main-loop agent-rustdev-available)
+  assign-to-main-loop-rustdev)
+(normally r-assign-jsonl-logging-rustdev
+  (and ready-jsonl-logging agent-rustdev-available)
+  assign-to-jsonl-logging-rustdev)
+
+;; ============================================================================
+;; Phase 7 - Quality and Distribution
+;; ============================================================================
+
+(given task-tests)
+(given task-packaging)
+
+(meta task-tests
+  (phase "7-quality")
+  (description "Test suite: unit (hallucination, vocab, config, WAV, CLI), integration (recording state machine, JSONL, clipboard), proptest. See TEST-001 through TEST-N.")
+  (acceptance "cargo test passes, all Python edge cases covered, CI green"))
+
+(meta task-packaging
+  (phase "7-quality")
+  (description "Release binary with LTO+strip, Homebrew formula, GitHub Actions CI/CD, README with migration guide. See ADR-004.")
+  (acceptance "Binary under 20MB, installs via brew, no runtime deps beyond macOS system libs"))
+
+(normally r-ready-tests
+  (and task-tests
+       completed-config
+       completed-audio-capture
+       completed-wav-io
+       completed-whisper-load
+       completed-hallucination-detect
+       completed-vocab
+       completed-jsonl-logging
+       completed-cli)
+  ready-tests)
+(normally r-ready-packaging
+  (and task-packaging completed-main-loop completed-tests)
+  ready-packaging)
+
+(normally r-assign-tests-qa
+  (and ready-tests agent-qa-available)
+  assign-to-tests-qa)
+(normally r-assign-packaging-rustdev
+  (and ready-packaging agent-rustdev-available)
+  assign-to-packaging-rustdev)
+
+(meta r-assign-tests-qa
+  (description "Test suite authored by QA agent")
+  (justification "Independent test authorship per USDD Test-First Principle"))
+
+(claims agent:claude
+  :at "2026-02-18T04:18:03Z"
+  (given claim-v1-project-setup-by-claude)
+  (normally r-cl-state-v1-project-setup-by-claude claim-v1-project-setup-by-claude state-claimed-v1-project-setup-by-claude)
+  (normally r-cl-chain-v1-project-setup-by-claude state-claimed-v1-project-setup-by-claude claimed-project-setup)
+)
