@@ -40,6 +40,11 @@ impl AudioRecorder {
         *self.recording.lock().unwrap()
     }
 
+    /// Returns a clone of the audio buffer Arc for external reading.
+    pub fn buffer_ref(&self) -> AudioBuffer {
+        Arc::clone(&self.buffer)
+    }
+
     /// Starts recording from the default audio input device.
     ///
     /// Opens a 16kHz mono f32 input stream and begins accumulating samples

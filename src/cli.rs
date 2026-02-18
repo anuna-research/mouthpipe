@@ -1,6 +1,7 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossterm::style::{Attribute, Color, Stylize};
 
@@ -9,9 +10,8 @@ use crate::clipboard;
 use crate::config;
 use crate::keyboard;
 use crate::logging;
-use crate::ring::{self, RingBuffer, RingEvent};
 use crate::sound;
-use crate::tui;
+use crate::tui::{self, AppEvent, RingNav, Status};
 use crate::vocab;
 use crate::wav;
 use crate::whisper::{self, WhisperModel};
@@ -90,7 +90,7 @@ pub fn run() -> i32 {
     }
 }
 
-/// REQ-017: Main loop orchestration — listen mode.
+/// REQ-017: Main loop orchestration — listen mode (event-driven with ratatui).
 fn listen_mode(key_flag: Option<&str>) -> i32 {
     // Verify macOS platform
     if std::env::consts::OS != "macos" {
@@ -110,61 +110,10 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     let log_stats = logging::load_stats();
     let vocab_words = vocab::load_vocab(&config::vocab_path());
 
-    // Initialize global total_words counter from historical stats
-    let total_words = Arc::new(AtomicU64::new(log_stats.total_words));
-
     let theme = config::theme("ocean");
 
-    // Display banner
-    tui::print_banner(&theme, env!("CARGO_PKG_VERSION"));
-    tui::print_info_grid(
-        &theme,
-        &keyboard::shortcut_display(&shortcut_keys),
-        &tui::model_display_name(config::MODEL),
-        &config::jsonl_path().display().to_string(),
-        &config::audio_dir().display().to_string(),
-        &config::vocab_path().display().to_string(),
-    );
-    tui::print_stats(
-        &theme,
-        &tui::Stats {
-            total_words: log_stats.total_words,
-            avg_wpm: log_stats.avg_wpm,
-            blurt_count: log_stats.count,
-            vocab_count: vocab_words.len(),
-        },
-    );
-    tui::print_hint(&theme);
-
-    // Spawn background model pre-warm thread (daemon)
-    let model = Arc::new(WhisperModel::new());
-    {
-        let model = Arc::clone(&model);
-        std::thread::Builder::new()
-            .name("model-prewarm".to_string())
-            .spawn(move || {
-                if let Err(e) = model.load_model() {
-                    eprintln!("{}", format!("model load error: {e}").with(Color::Red));
-                }
-            })
-            .expect("failed to spawn model pre-warm thread");
-    }
-
-    // Shared state for recording
-    let recorder = Arc::new(Mutex::new(AudioRecorder::new()));
-    let spinner: Arc<Mutex<Option<tui::Spinner>>> = Arc::new(Mutex::new(None));
-
-    // Install Ctrl+C handler
-    {
-        let theme_dim = theme.dim;
-        ctrlc::set_handler(move || {
-            println!("{}", "bye".with(theme_dim));
-            std::process::exit(0);
-        })
-        .expect("failed to set Ctrl+C handler");
-    }
-
     // Check accessibility permission, prompt if needed (REQ-011)
+    // Done before entering alternate screen so the dialog is visible.
     if !keyboard::check_accessibility(true) {
         println!(
             "  {}",
@@ -174,129 +123,206 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         return 1;
     }
 
-    // Create ring buffer for history browsing
-    let (ring_buf, ring_rx) = RingBuffer::new();
-    let ring_buf = Arc::new(ring_buf);
+    // Create the app state
+    let app = tui::App::new(
+        theme,
+        keyboard::shortcut_display(&shortcut_keys),
+        tui::model_display_name(config::MODEL),
+        tui::Stats {
+            total_words: log_stats.total_words,
+            avg_wpm: log_stats.avg_wpm,
+            blurt_count: log_stats.count,
+            vocab_count: vocab_words.len(),
+        },
+        env!("CARGO_PKG_VERSION").to_string(),
+    );
 
-    // Spawn ring buffer UI thread
+    // Create event channel
+    let (tx, rx) = mpsc::channel::<AppEvent>();
+
+    // Spawn tick timer (80ms)
+    spawn_tick_timer(tx.clone());
+
+    // Spawn background model pre-warm thread
+    let model = Arc::new(WhisperModel::new());
+    spawn_model_loader(Arc::clone(&model), tx.clone());
+
+    // Shared state for recording
+    let recorder = Arc::new(Mutex::new(AudioRecorder::new()));
+    let audio_buf = recorder.lock().unwrap().buffer_ref();
+    let ring_active = Arc::new(AtomicBool::new(false));
+    let total_words = Arc::new(AtomicU64::new(log_stats.total_words));
+
+    // Install Ctrl+C handler
     {
-        let ring_buf = Arc::clone(&ring_buf);
-        std::thread::Builder::new()
-            .name("ring-ui".to_string())
-            .spawn(move || {
-                ring::run_ring_ui(ring_rx, ring_buf, theme);
-            })
-            .expect("failed to spawn ring buffer UI thread");
+        let tx = tx.clone();
+        ctrlc::set_handler(move || {
+            let _ = tx.send(AppEvent::Quit);
+        })
+        .expect("failed to set Ctrl+C handler");
     }
 
-    // Start global keyboard listener (blocks main thread)
-    let on_press = {
-        let recorder = Arc::clone(&recorder);
-        let spinner = Arc::clone(&spinner);
-        let ring_buf = Arc::clone(&ring_buf);
-        let model = Arc::clone(&model);
-        move || {
-            let recorder = Arc::clone(&recorder);
-            let spinner = Arc::clone(&spinner);
-            let ring_buf = Arc::clone(&ring_buf);
-            let model = Arc::clone(&model);
-            std::thread::spawn(move || {
-                start_recording(&recorder, &spinner, &ring_buf, &model, &theme);
-            });
-        }
-    };
+    // Spawn keyboard listener on a background thread (was blocking main)
+    spawn_keyboard_listener(
+        shortcut_keys,
+        tx.clone(),
+        Arc::clone(&recorder),
+        Arc::clone(&model),
+        Arc::clone(&ring_active),
+        Arc::clone(&total_words),
+    );
 
-    let on_release = {
-        let recorder = Arc::clone(&recorder);
-        let spinner = Arc::clone(&spinner);
-        let model = Arc::clone(&model);
-        let total_words = Arc::clone(&total_words);
-        move || {
-            let recorder = Arc::clone(&recorder);
-            let spinner = Arc::clone(&spinner);
-            let model = Arc::clone(&model);
-            let total_words = Arc::clone(&total_words);
-            std::thread::spawn(move || {
-                stop_recording(&recorder, &spinner, &model, &total_words, &theme);
-            });
-        }
-    };
+    // Run ratatui app on main thread (blocks)
+    tui::run_app(app, rx, audio_buf)
+}
 
-    let on_double_tap = {
-        let ring_buf = Arc::clone(&ring_buf);
-        let recorder = Arc::clone(&recorder);
-        let spinner = Arc::clone(&spinner);
-        move || {
-            // Activate ring buffer and cancel recording under the recorder lock.
-            // This prevents start_recording (Thread B) from creating a spinner
-            // after we've cleaned up — it checks ring_buf.is_active() under the
-            // same lock.
+/// Spawns a tick timer that sends AppEvent::Tick every 80ms.
+fn spawn_tick_timer(tx: Sender<AppEvent>) {
+    std::thread::Builder::new()
+        .name("tick-timer".to_string())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(80));
+                if tx.send(AppEvent::Tick).is_err() {
+                    break;
+                }
+            }
+        })
+        .expect("failed to spawn tick timer thread");
+}
+
+/// Spawns the model loader thread.
+fn spawn_model_loader(model: Arc<WhisperModel>, tx: Sender<AppEvent>) {
+    std::thread::Builder::new()
+        .name("model-prewarm".to_string())
+        .spawn(move || {
+            if let Err(e) = model.load_model() {
+                let _ = tx.send(AppEvent::Error(format!("model load error: {e}")));
+                return;
+            }
+            let _ = tx.send(AppEvent::StatusChange(Status::Ready));
+        })
+        .expect("failed to spawn model pre-warm thread");
+}
+
+/// Spawns the keyboard listener on a background thread.
+fn spawn_keyboard_listener(
+    shortcut_keys: Vec<String>,
+    tx: Sender<AppEvent>,
+    recorder: Arc<Mutex<AudioRecorder>>,
+    model: Arc<WhisperModel>,
+    ring_active: Arc<AtomicBool>,
+    total_words: Arc<AtomicU64>,
+) {
+    std::thread::Builder::new()
+        .name("keyboard-listener".to_string())
+        .spawn(move || {
+            let on_press = {
+                let recorder = Arc::clone(&recorder);
+                let model = Arc::clone(&model);
+                let ring_active = Arc::clone(&ring_active);
+                let tx = tx.clone();
+                move || {
+                    let recorder = Arc::clone(&recorder);
+                    let model = Arc::clone(&model);
+                    let ring_active = Arc::clone(&ring_active);
+                    let tx = tx.clone();
+                    std::thread::spawn(move || {
+                        start_recording(&recorder, &model, &ring_active, &tx);
+                    });
+                }
+            };
+
+            let on_release = {
+                let recorder = Arc::clone(&recorder);
+                let model = Arc::clone(&model);
+                let total_words = Arc::clone(&total_words);
+                let tx = tx.clone();
+                move || {
+                    let recorder = Arc::clone(&recorder);
+                    let model = Arc::clone(&model);
+                    let total_words = Arc::clone(&total_words);
+                    let tx = tx.clone();
+                    std::thread::spawn(move || {
+                        stop_recording(&recorder, &model, &total_words, &tx);
+                    });
+                }
+            };
+
+            let on_double_tap = {
+                let ring_active = Arc::clone(&ring_active);
+                let recorder = Arc::clone(&recorder);
+                let tx = tx.clone();
+                move || {
+                    // Activate ring buffer and cancel recording
+                    {
+                        let mut rec = recorder.lock().unwrap();
+                        ring_active.store(true, Ordering::SeqCst);
+                        if rec.is_recording() {
+                            rec.stop();
+                        }
+                    }
+
+                    // Load entries and send ring data via event
+                    let entries = logging::read_entries(&config::jsonl_path());
+                    if entries.is_empty() {
+                        ring_active.store(false, Ordering::SeqCst);
+                        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
+                        return;
+                    }
+                    let texts: Vec<String> = entries.iter().rev().map(|e| e.text.clone()).collect();
+                    let _ = tx.send(AppEvent::RingOpen(texts));
+                }
+            };
+
+            let on_key = {
+                let ring_active = Arc::clone(&ring_active);
+                let shortcut_set: std::collections::HashSet<String> =
+                    shortcut_keys.iter().cloned().collect();
+                let tx = tx.clone();
+                move |key: &str, is_press: bool| -> bool {
+                    if !ring_active.load(Ordering::SeqCst) {
+                        return false;
+                    }
+                    if !is_press {
+                        return true;
+                    }
+                    if shortcut_set.contains(key) {
+                        ring_active.store(false, Ordering::SeqCst);
+                        let _ = tx.send(AppEvent::RingKey(RingNav::Escape));
+                        return true;
+                    }
+                    match key {
+                        "uparrow" => {
+                            let _ = tx.send(AppEvent::RingKey(RingNav::Up));
+                            true
+                        }
+                        "downarrow" => {
+                            let _ = tx.send(AppEvent::RingKey(RingNav::Down));
+                            true
+                        }
+                        "return" => {
+                            ring_active.store(false, Ordering::SeqCst);
+                            let _ = tx.send(AppEvent::RingKey(RingNav::Enter));
+                            true
+                        }
+                        "escape" => {
+                            ring_active.store(false, Ordering::SeqCst);
+                            let _ = tx.send(AppEvent::RingKey(RingNav::Escape));
+                            true
+                        }
+                        _ => true,
+                    }
+                }
+            };
+
+            if let Err(e) =
+                keyboard::start_listener(shortcut_keys, on_press, on_release, on_double_tap, on_key)
             {
-                let mut rec = recorder.lock().unwrap();
-                ring_buf.activate();
-                if rec.is_recording() {
-                    rec.stop();
-                }
+                let _ = tx.send(AppEvent::Error(format!("{e}")));
             }
-            // Stop the spinner synchronously before showing ring buffer
-            {
-                let mut sp = spinner.lock().unwrap();
-                if let Some(s) = sp.as_mut() {
-                    s.stop();
-                }
-                *sp = None;
-            }
-            ring_buf.send(RingEvent::Activate);
-        }
-    };
-
-    let on_key = {
-        let ring_buf = Arc::clone(&ring_buf);
-        let shortcut_set: std::collections::HashSet<String> =
-            shortcut_keys.iter().cloned().collect();
-        move |key: &str, is_press: bool| -> bool {
-            if !ring_buf.is_active() {
-                return false;
-            }
-            // Only handle key presses (not releases) for navigation
-            if !is_press {
-                return true; // Consume releases while ring is active
-            }
-            // Shortcut key dismisses ring buffer (like Escape)
-            if shortcut_set.contains(key) {
-                ring_buf.send(RingEvent::Escape);
-                return true;
-            }
-            match key {
-                "uparrow" => {
-                    ring_buf.send(RingEvent::Up);
-                    true
-                }
-                "downarrow" => {
-                    ring_buf.send(RingEvent::Down);
-                    true
-                }
-                "return" => {
-                    ring_buf.send(RingEvent::Enter);
-                    true
-                }
-                "escape" => {
-                    ring_buf.send(RingEvent::Escape);
-                    true
-                }
-                _ => true, // Consume all keys while ring buffer is active
-            }
-        }
-    };
-
-    if let Err(e) =
-        keyboard::start_listener(shortcut_keys, on_press, on_release, on_double_tap, on_key)
-    {
-        eprintln!("{}", format!("{e}").with(Color::Red));
-        return 1;
-    }
-
-    0
+        })
+        .expect("failed to spawn keyboard listener thread");
 }
 
 /// Delay before showing sound/spinner, so short taps during double-tap are silent.
@@ -305,58 +331,49 @@ const PRESS_CONFIRM_MS: u64 = 600;
 /// REQ-004: Start recording — called from keyboard press callback in a daemon thread.
 fn start_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
-    spinner: &Arc<Mutex<Option<tui::Spinner>>>,
-    ring_buf: &Arc<RingBuffer>,
     model: &Arc<WhisperModel>,
-    theme: &config::Theme,
+    ring_active: &Arc<AtomicBool>,
+    tx: &Sender<AppEvent>,
 ) {
     {
         let mut rec = recorder.lock().unwrap();
 
         // Bail out if model not loaded, ring buffer active, or already recording
-        if rec.is_recording() || ring_buf.is_active() || !model.is_loaded() {
+        if rec.is_recording() || ring_active.load(Ordering::SeqCst) || !model.is_loaded() {
             return;
         }
 
         if let Err(e) = rec.start() {
-            eprintln!("{}", format!("audio error: {e}").with(Color::Red));
+            let _ = tx.send(AppEvent::Error(format!("audio error: {e}")));
             return;
         }
     }
     // Recorder lock released — audio is now being captured.
 
     // Delay sound + spinner so short taps (during double-tap) are invisible.
-    // If the recording stops before the delay, nothing is shown.
     let recorder = Arc::clone(recorder);
-    let spinner = Arc::clone(spinner);
-    let ring_buf = Arc::clone(ring_buf);
-    let theme = *theme;
+    let ring_active = Arc::clone(ring_active);
+    let tx = tx.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(PRESS_CONFIRM_MS));
+        std::thread::sleep(Duration::from_millis(PRESS_CONFIRM_MS));
 
         let rec = recorder.lock().unwrap();
-        if !rec.is_recording() || ring_buf.is_active() {
+        if !rec.is_recording() || ring_active.load(Ordering::SeqCst) {
             return;
         }
         drop(rec);
 
         sound::play_on();
-
-        let mut sp = spinner.lock().unwrap();
-        if ring_buf.is_active() {
-            return;
-        }
-        *sp = Some(tui::spinner_listening(&theme));
+        let _ = tx.send(AppEvent::StatusChange(Status::Listening));
     });
 }
 
 /// REQ-005: Stop recording — called from keyboard release callback in a daemon thread.
 fn stop_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
-    spinner: &Arc<Mutex<Option<tui::Spinner>>>,
     model: &Arc<WhisperModel>,
     total_words: &Arc<AtomicU64>,
-    theme: &config::Theme,
+    tx: &Sender<AppEvent>,
 ) {
     // Phase 1: with main lock — state changes only
     let samples = {
@@ -366,18 +383,6 @@ fn stop_recording(
             return;
         }
 
-        // Stop "Listening..." spinner and play "off" sound only if the spinner
-        // was started (recording lasted > PRESS_CONFIRM_MS)
-        {
-            let mut sp = spinner.lock().unwrap();
-            if let Some(s) = sp.as_mut() {
-                sound::play_off();
-                s.stop();
-            }
-            *sp = None;
-        }
-
-        // Stop recording and get samples
         rec.stop()
     };
     // Main lock released here
@@ -385,13 +390,18 @@ fn stop_recording(
     // Phase 2: audio processing (outside main lock)
     let Some(samples) = samples else { return };
 
+    // Play off sound
+    sound::play_off();
+
     let duration_s = audio::duration_secs(samples.len());
     if duration_s < audio::MIN_DURATION_SECS {
+        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
         return;
     }
 
     let rms = audio::rms_energy(&samples);
     if rms < audio::SILENCE_RMS_THRESHOLD {
+        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
         return;
     }
 
@@ -402,18 +412,17 @@ fn stop_recording(
     let audio_path = match wav::save_wav(&samples) {
         Ok(path) => path,
         Err(e) => {
-            eprintln!("{}", format!("wav error: {e}").with(Color::Red));
+            let _ = tx.send(AppEvent::Error(format!("wav error: {e}")));
             return;
         }
     };
 
-    // Show "Transcribing..." spinner
-    let mut transcribe_spinner = tui::spinner_transcribing(theme);
+    // Send transcribing status
+    let _ = tx.send(AppEvent::StatusChange(Status::Transcribing));
 
     // Lazy-load model fallback
     if let Err(e) = model.load_model() {
-        transcribe_spinner.stop();
-        eprintln!("{}", format!("model error: {e}").with(Color::Red));
+        let _ = tx.send(AppEvent::Error(format!("model error: {e}")));
         return;
     }
 
@@ -424,13 +433,10 @@ fn stop_recording(
     let result = match model.transcribe(&samples, prompt.as_deref()) {
         Ok(r) => r,
         Err(e) => {
-            transcribe_spinner.stop();
-            eprintln!("{}", format!("transcribe error: {e}").with(Color::Red));
+            let _ = tx.send(AppEvent::Error(format!("transcribe error: {e}")));
             return;
         }
     };
-
-    transcribe_spinner.stop();
 
     let latency_ms = t0.elapsed().as_millis() as u64;
 
@@ -439,6 +445,7 @@ fn stop_recording(
 
     // Check for empty or hallucination
     if text.is_empty() || whisper::is_hallucination(&result.segments) {
+        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
         return;
     }
 
@@ -448,14 +455,14 @@ fn stop_recording(
 
     // Paste at cursor
     if let Err(e) = clipboard::paste_transcription(&text) {
-        eprintln!("{}", format!("paste error: {e}").with(Color::Red));
+        let _ = tx.send(AppEvent::Error(format!("paste error: {e}")));
     }
 
     // Append JSONL log entry
     logging::append_entry(&text, &audio_path, duration_s, words);
 
-    // Print confirmation
-    tui::print_confirmation(theme, &text, latency_ms);
+    // Send transcription result to UI
+    let _ = tx.send(AppEvent::Transcription { text, latency_ms });
 }
 
 /// Parses `-n N` from args after "log". Returns default 20 if not specified.
@@ -543,8 +550,6 @@ mod tests {
         assert_eq!(parse_log_n(&args), 20);
     }
 
-    // TEST-014: parse_log_n with extra args
-
     #[test]
     fn parse_log_n_with_extra_args_before() {
         let args: Vec<String> = vec!["--verbose".into(), "-n".into(), "10".into()];
@@ -565,7 +570,6 @@ mod tests {
 
     #[test]
     fn parse_log_n_negative_is_invalid() {
-        // -1 can't parse to usize
         let args: Vec<String> = vec!["-n".into(), "-1".into()];
         assert_eq!(parse_log_n(&args), 20);
     }

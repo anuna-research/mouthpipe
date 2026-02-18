@@ -1,15 +1,24 @@
-use std::io::{self, Write};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
+use std::io::{self, Stdout};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use crossterm::style::{Attribute, Stylize};
-use crossterm::terminal;
+use crossterm::event::{self, Event as CtEvent, KeyCode, KeyModifiers};
+use crossterm::execute;
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
 
+use crate::audio::AudioBuffer;
 use crate::config::Theme;
+use crate::ring::RingState;
 
-// REQ-015: Terminal UI
+// REQ-015: Terminal UI (ratatui)
 
 /// ASCII art logo for "BLURT" (3 lines).
 const LOGO: [&str; 3] = [
@@ -18,106 +27,73 @@ const LOGO: [&str; 3] = [
     "░▀▀░░▀▀▀░▀▀▀░▀░▀░░▀░",
 ];
 
-/// Spinner animation frames.
-const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/// Loading: scanning bar (bounces left-to-right).
+const LOADING_FRAMES: [&str; 8] = [
+    "▰▱▱▱▱",
+    "▱▰▱▱▱",
+    "▱▱▰▱▱",
+    "▱▱▱▰▱",
+    "▱▱▱▱▰",
+    "▱▱▱▰▱",
+    "▱▱▰▱▱",
+    "▱▰▱▱▱",
+];
 
-/// Spinner refresh interval.
-const SPINNER_INTERVAL: Duration = Duration::from_millis(80);
+/// Listening: pulsing radio waves.
+const LISTENING_FRAMES: [&str; 6] = [
+    "◉       ",
+    "◉)      ",
+    "◉))     ",
+    "◉)))    ",
+    "◉))     ",
+    "◉)      ",
+];
 
-/// Prints the banner panel: ASCII logo in accent color, version in dim,
-/// surrounded by a border.
-pub fn print_banner(theme: &Theme, version: &str) {
-    let width = terminal::size().map(|(w, _)| w as usize).unwrap_or(80);
-    // Panel width: logo width + horizontal padding (3 each side) + border (1 each side)
-    let logo_width = LOGO[0].chars().count();
-    let inner_width = logo_width + 6; // 3 padding each side
-    let panel_width = inner_width.min(width);
+/// Transcribing: rotating quarter circle.
+const TRANSCRIBING_FRAMES: [&str; 4] = ["◜", "◝", "◞", "◟"];
 
-    // Top border
-    println!(
-        "{}",
-        format!("╭{}╮", "─".repeat(panel_width)).with(theme.border)
-    );
+/// Unicode block characters for waveform visualization.
+const WAVEFORM_BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
-    // Vertical padding (1 line)
-    println!(
-        "{}",
-        format!("│{}│", " ".repeat(panel_width)).with(theme.border)
-    );
+/// Number of waveform bins to display.
+pub const WAVEFORM_BINS: usize = 32;
 
-    // Logo lines with horizontal padding
-    for line in &LOGO {
-        let pad_left = 3;
-        let content_width = line.chars().count();
-        let pad_right = panel_width.saturating_sub(pad_left + content_width);
-        print!("{}", "│".with(theme.border));
-        print!(
-            "{}{}{}",
-            " ".repeat(pad_left),
-            line.with(theme.accent),
-            " ".repeat(pad_right)
-        );
-        println!("{}", "│".with(theme.border));
-    }
-
-    // Version line
-    let ver = format!("v{version}");
-    let ver_len = ver.chars().count();
-    let pad_left = 3;
-    let pad_right = panel_width.saturating_sub(pad_left + ver_len);
-    print!("{}", "│".with(theme.border));
-    print!(
-        "{}{}{}",
-        " ".repeat(pad_left),
-        ver.with(theme.dim),
-        " ".repeat(pad_right)
-    );
-    println!("{}", "│".with(theme.border));
-
-    // Vertical padding (1 line)
-    println!(
-        "{}",
-        format!("│{}│", " ".repeat(panel_width)).with(theme.border)
-    );
-
-    // Bottom border
-    println!(
-        "{}",
-        format!("╰{}╯", "─".repeat(panel_width)).with(theme.border)
-    );
+/// Events sent to the main TUI loop.
+pub enum AppEvent {
+    /// Spinner animation tick (80ms).
+    Tick,
+    /// Status changed.
+    StatusChange(Status),
+    /// Transcription completed.
+    Transcription { text: String, latency_ms: u64 },
+    /// Error message.
+    Error(String),
+    /// Double-tap — activate ring buffer with loaded entries.
+    RingOpen(Vec<String>),
+    /// Navigation within ring buffer popup.
+    RingKey(RingNav),
+    /// Quit the application.
+    Quit,
 }
 
-/// Prints the info grid with right-justified bold accent labels.
-pub fn print_info_grid(
-    theme: &Theme,
-    shortcut: &str,
-    model: &str,
-    log_path: &str,
-    audio_path: &str,
-    vocab_path: &str,
-) {
-    let rows: [(&str, &str); 5] = [
-        ("shortcut", shortcut),
-        ("model", model),
-        ("log", log_path),
-        ("audio", audio_path),
-        ("vocab", vocab_path),
-    ];
-
-    // Find max label width for right-justification
-    let max_label = rows.iter().map(|(l, _)| l.len()).max().unwrap_or(0);
-
-    for (label, value) in &rows {
-        println!(
-            "  {:>width$}  {}",
-            label.with(theme.accent).attribute(Attribute::Bold),
-            value,
-            width = max_label,
-        );
-    }
+/// Application status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Loading,
+    Ready,
+    Listening,
+    Transcribing,
 }
 
-/// Stats to display in the stats line.
+/// Ring buffer navigation commands.
+pub enum RingNav {
+    Up,
+    Down,
+    Enter,
+    Escape,
+}
+
+/// Stats to display.
 pub struct Stats {
     pub total_words: u64,
     pub avg_wpm: f64,
@@ -125,206 +101,594 @@ pub struct Stats {
     pub vocab_count: usize,
 }
 
-/// Prints the stats line (conditional — only if there's data).
-pub fn print_stats(theme: &Theme, stats: &Stats) {
-    if stats.blurt_count == 0 && stats.vocab_count == 0 {
+/// An activity log entry (recent transcription).
+pub struct ActivityEntry {
+    pub text: String,
+    pub latency_ms: u64,
+}
+
+/// The main application state.
+pub struct App {
+    pub status: Status,
+    pub spinner_frame: usize,
+    pub activity: Vec<ActivityEntry>,
+    pub ring: Option<RingState>,
+    pub stats: Stats,
+    pub shortcut_display: String,
+    pub model_name: String,
+    pub error: Option<String>,
+    pub ring_copied: Option<String>,
+    pub version: String,
+    pub waveform: Vec<f32>,
+    theme: Theme,
+}
+
+impl App {
+    /// Creates a new App with initial state.
+    pub fn new(
+        theme: Theme,
+        shortcut_display: String,
+        model_name: String,
+        stats: Stats,
+        version: String,
+    ) -> Self {
+        Self {
+            status: Status::Loading,
+            spinner_frame: 0,
+            activity: Vec::new(),
+            ring: None,
+            stats,
+            shortcut_display,
+            model_name,
+            error: None,
+            ring_copied: None,
+            version,
+            waveform: Vec::new(),
+            theme,
+        }
+    }
+}
+
+/// Convert a crossterm Color to a ratatui Color.
+fn to_rat_color(c: crossterm::style::Color) -> Color {
+    match c {
+        crossterm::style::Color::Rgb { r, g, b } => Color::Rgb(r, g, b),
+        crossterm::style::Color::Black => Color::Black,
+        crossterm::style::Color::White => Color::White,
+        crossterm::style::Color::Red => Color::Red,
+        crossterm::style::Color::Green => Color::Green,
+        crossterm::style::Color::Yellow => Color::Yellow,
+        crossterm::style::Color::Blue => Color::Blue,
+        crossterm::style::Color::Magenta => Color::Magenta,
+        crossterm::style::Color::Cyan => Color::Cyan,
+        crossterm::style::Color::Grey => Color::Gray,
+        crossterm::style::Color::DarkGrey => Color::DarkGray,
+        _ => Color::White,
+    }
+}
+
+/// Sets up the terminal for ratatui.
+fn setup_terminal() -> io::Result<Terminal<CrosstermBackend<Stdout>>> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen)?;
+    let backend = CrosstermBackend::new(stdout);
+    Terminal::new(backend)
+}
+
+/// Restores the terminal to normal state.
+fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) {
+    let _ = disable_raw_mode();
+    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = terminal.show_cursor();
+}
+
+/// Runs the main ratatui event loop. Blocks until Quit.
+pub fn run_app(mut app: App, rx: Receiver<AppEvent>, audio_buf: AudioBuffer) -> i32 {
+    let mut terminal = match setup_terminal() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("failed to setup terminal: {e}");
+            return 1;
+        }
+    };
+
+    // Initial draw
+    let _ = terminal.draw(|f| draw(f, &app));
+
+    loop {
+        // Poll crossterm terminal events (ctrl+c doesn't generate SIGINT in raw mode)
+        if event::poll(Duration::from_millis(0)).unwrap_or(false)
+            && let Ok(CtEvent::Key(key)) = event::read()
+            && key.code == KeyCode::Char('c')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            restore_terminal(&mut terminal);
+            return 0;
+        }
+
+        // Try to receive an AppEvent
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(event) => {
+                match event {
+                    AppEvent::Tick => {
+                        if app.status == Status::Loading
+                            || app.status == Status::Listening
+                            || app.status == Status::Transcribing
+                        {
+                            app.spinner_frame += 1;
+                        }
+                        if app.status == Status::Listening {
+                            let buf = audio_buf.lock().unwrap();
+                            app.waveform = snapshot_waveform(&buf, WAVEFORM_BINS);
+                        } else {
+                            app.waveform.clear();
+                        }
+                    }
+                    AppEvent::StatusChange(status) => {
+                        app.status = status;
+                        app.error = None;
+                        // Clear ring copied message on new status change
+                        if status != Status::Ready {
+                            app.ring_copied = None;
+                        }
+                    }
+                    AppEvent::Transcription { text, latency_ms } => {
+                        let words = text.split_whitespace().count() as u64;
+                        app.stats.total_words += words;
+                        app.stats.blurt_count += 1;
+                        // Recalculate avg_wpm is complex; just update count for display
+                        app.activity.push(ActivityEntry { text, latency_ms });
+                        app.status = Status::Ready;
+                        app.ring_copied = None;
+                    }
+                    AppEvent::Error(msg) => {
+                        app.error = Some(msg);
+                        app.status = Status::Ready;
+                    }
+                    AppEvent::RingOpen(entries) => {
+                        app.ring = Some(RingState::new(entries));
+                    }
+                    AppEvent::RingKey(nav) => {
+                        let should_close = if let Some(ref mut ring) = app.ring {
+                            match nav {
+                                RingNav::Up => {
+                                    ring.up();
+                                    false
+                                }
+                                RingNav::Down => {
+                                    ring.down();
+                                    false
+                                }
+                                RingNav::Enter => {
+                                    // Copy selected and close
+                                    if let Some(text) = ring.selected_text() {
+                                        let _ = crate::clipboard::copy_text(text);
+                                        app.ring_copied = Some(text.to_string());
+                                    }
+                                    true
+                                }
+                                RingNav::Escape => true,
+                            }
+                        } else {
+                            false
+                        };
+                        if should_close {
+                            app.ring = None;
+                        }
+                    }
+                    AppEvent::Quit => {
+                        restore_terminal(&mut terminal);
+                        return 0;
+                    }
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // No event — just continue to redraw if needed
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                restore_terminal(&mut terminal);
+                return 0;
+            }
+        }
+
+        // Redraw
+        if terminal.draw(|f| draw(f, &app)).is_err() {
+            restore_terminal(&mut terminal);
+            return 1;
+        }
+    }
+}
+
+/// Renders the full TUI layout.
+fn draw(f: &mut ratatui::Frame, app: &App) {
+    let area = f.area();
+    let theme = &app.theme;
+
+    let accent = to_rat_color(theme.accent);
+    let dim = to_rat_color(theme.dim);
+    let ok = to_rat_color(theme.ok);
+    let rec = to_rat_color(theme.rec);
+    let border = to_rat_color(theme.border);
+
+    let waveform_height = if app.status == Status::Listening {
+        1
+    } else {
+        0
+    };
+
+    // Main layout: banner, info, stats, blank, status, waveform, blank, activity, footer
+    let chunks = Layout::vertical([
+        Constraint::Length(7),               // 0: banner block
+        Constraint::Length(1),               // 1: info line
+        Constraint::Length(1),               // 2: stats line
+        Constraint::Length(1),               // 3: blank
+        Constraint::Length(1),               // 4: status line
+        Constraint::Length(waveform_height), // 5: waveform (only when Listening)
+        Constraint::Length(1),               // 6: blank
+        Constraint::Min(3),                  // 7: activity area
+        Constraint::Length(1),               // 8: footer
+    ])
+    .split(area);
+
+    // --- Banner ---
+    draw_banner(f, chunks[0], accent, border, dim, &app.version);
+
+    // --- Info line ---
+    let info = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(&app.shortcut_display, Style::default().fg(accent)),
+        Span::styled(" • ", Style::default().fg(dim)),
+        Span::styled(&app.model_name, Style::default().fg(dim)),
+    ]);
+    f.render_widget(Paragraph::new(info), chunks[1]);
+
+    // --- Stats line ---
+    draw_stats(f, chunks[2], app, dim);
+
+    // --- Status line ---
+    draw_status(f, chunks[4], app, accent, rec, ok);
+
+    // --- Waveform (only when Listening) ---
+    if app.status == Status::Listening {
+        draw_waveform(f, chunks[5], app, rec);
+    }
+
+    // --- Activity area ---
+    draw_activity(f, chunks[7], app, ok, dim);
+
+    // --- Footer ---
+    let footer = Line::from(vec![Span::styled(
+        "  ctrl+c quit • hold shortcut to record • double-tap history",
+        Style::default().fg(dim),
+    )]);
+    f.render_widget(Paragraph::new(footer), chunks[8]);
+
+    // --- Ring buffer popup overlay ---
+    if let Some(ref ring) = app.ring {
+        draw_ring_popup(f, area, ring, accent, dim, border);
+    }
+}
+
+/// Draws the banner block with logo and version.
+fn draw_banner(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    accent: Color,
+    border: Color,
+    dim: Color,
+    version: &str,
+) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    // Logo lines + version inside the block
+    let logo_chunks = Layout::vertical([
+        Constraint::Length(1), // top padding
+        Constraint::Length(1), // logo line 1
+        Constraint::Length(1), // logo line 2
+        Constraint::Length(1), // logo line 3
+        Constraint::Length(1), // version
+    ])
+    .split(inner);
+
+    for (i, line) in LOGO.iter().enumerate() {
+        let logo_line = Line::from(Span::styled(
+            format!("   {line}"),
+            Style::default().fg(accent),
+        ));
+        f.render_widget(Paragraph::new(logo_line), logo_chunks[i + 1]);
+    }
+
+    let ver = Line::from(Span::styled(
+        format!("   v{version}"),
+        Style::default().fg(dim),
+    ));
+    f.render_widget(Paragraph::new(ver), logo_chunks[4]);
+}
+
+/// Draws the stats line.
+fn draw_stats(f: &mut ratatui::Frame, area: Rect, app: &App, dim: Color) {
+    if app.stats.blurt_count == 0 && app.stats.vocab_count == 0 {
         return;
     }
 
     let mut parts = Vec::new();
-
-    if stats.blurt_count > 0 {
-        parts.push(format!("{} words", stats.total_words));
-        parts.push(format!("{:.0} avg wpm", stats.avg_wpm));
-        parts.push(format!("{} blurts", stats.blurt_count));
+    if app.stats.blurt_count > 0 {
+        parts.push(format!("{} words", app.stats.total_words));
+        parts.push(format!("{:.0} avg wpm", app.stats.avg_wpm));
+        parts.push(format!("{} blurts", app.stats.blurt_count));
+    }
+    if app.stats.vocab_count > 0 {
+        parts.push(format!("{} vocab", app.stats.vocab_count));
     }
 
-    if stats.vocab_count > 0 {
-        parts.push(format!("{} vocab", stats.vocab_count));
-    }
-
-    println!("  {}  {}", "stats".with(theme.accent), parts.join(" • "));
+    let stats_text = parts.join(" • ");
+    let line = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(stats_text, Style::default().fg(dim)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
-/// Prints the hint line.
-pub fn print_hint(theme: &Theme) {
-    println!(
-        "{}",
-        "  ctrl+c quit • hold shortcut to record • double-tap for history".with(theme.dim)
-    );
-}
-
-/// Prints the ring buffer header: "history (N of M)".
-/// Uses `\r\n` because this runs inside crossterm raw mode.
-pub fn print_ring_header(theme: &Theme, selected: usize, total: usize) {
-    let label = format!(" history ({selected} of {total}) ");
-    let rule_len = 40usize.saturating_sub(label.len());
-    print!(
-        "  {}{}\r\n",
-        format!("──{label}").with(theme.border),
-        "─".repeat(rule_len).with(theme.border),
-    );
-    let _ = io::stdout().flush();
-}
-
-/// Prints the visible ring buffer entries with `>` on the selected one.
-/// Uses `\r\n` because this runs inside crossterm raw mode.
-pub fn print_ring_entries(theme: &Theme, entries: &[String], selected_in_window: usize) {
-    for (i, entry) in entries.iter().enumerate() {
-        let preview = if entry.len() > 70 {
-            format!("{}...", &entry[..70])
-        } else {
-            entry.clone()
-        };
-        if i == selected_in_window {
-            print!(
-                "  {} \"{}\"\r\n",
-                ">".with(theme.accent).attribute(Attribute::Bold),
-                preview,
-            );
-        } else {
-            print!("    \"{}\"\r\n", preview.as_str().with(theme.dim));
+/// Draws the status line with spinner animation.
+fn draw_status(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &App,
+    accent: Color,
+    rec: Color,
+    ok: Color,
+) {
+    let (icon, text, color) = match app.status {
+        Status::Loading => {
+            let frame = LOADING_FRAMES[app.spinner_frame % LOADING_FRAMES.len()];
+            (frame.to_string(), "Loading...".to_string(), accent)
         }
-    }
-    let _ = io::stdout().flush();
-}
-
-/// Prints the ring buffer navigation hint.
-/// Uses `\r\n` because this runs inside crossterm raw mode.
-pub fn print_ring_hint(theme: &Theme) {
-    print!(
-        "{}\r\n",
-        "  ↑/↓ navigate • Enter copy • Esc cancel".with(theme.dim)
-    );
-    let _ = io::stdout().flush();
-}
-
-/// Prints confirmation after copying from the ring buffer.
-pub fn print_ring_copied(theme: &Theme, text: &str) {
-    let preview = if text.len() > 50 {
-        format!("{}...", &text[..50])
-    } else {
-        text.to_string()
-    };
-    println!(
-        "  {} \"{}\"",
-        "copied".with(theme.ok).attribute(Attribute::Bold),
-        preview.as_str().with(theme.dim),
-    );
-}
-
-/// Prints "No history yet." and a blank line for an empty ring buffer.
-pub fn print_ring_empty(theme: &Theme) {
-    println!("  {}", "No history yet.".with(theme.dim));
-}
-
-/// Clears N lines above the cursor (used to erase the ring buffer overlay).
-pub fn clear_ring(lines: usize) {
-    use crossterm::cursor;
-    use crossterm::execute;
-    use crossterm::terminal::{Clear, ClearType};
-
-    let mut stdout = io::stdout();
-    for _ in 0..lines {
-        let _ = execute!(stdout, cursor::MoveUp(1), Clear(ClearType::CurrentLine));
-    }
-}
-
-/// Handle for a running spinner. Call `stop()` to clear it.
-pub struct Spinner {
-    running: Arc<AtomicBool>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl Spinner {
-    /// Starts a spinner with the given message and color.
-    pub fn start(message: &str, color: crossterm::style::Color) -> Self {
-        let running = Arc::new(AtomicBool::new(true));
-        let running_clone = running.clone();
-        let message = message.to_string();
-
-        let handle = thread::spawn(move || {
-            let mut i = 0;
-            while running_clone.load(Ordering::Relaxed) {
-                let frame = SPINNER_FRAMES[i % SPINNER_FRAMES.len()];
-                print!("\r{}", format!("  {frame} {message}").with(color));
-                let _ = io::stdout().flush();
-                i += 1;
-                thread::sleep(SPINNER_INTERVAL);
+        Status::Ready => {
+            if let Some(ref copied) = app.ring_copied {
+                let preview = if copied.len() > 50 {
+                    format!("{}...", &copied[..50])
+                } else {
+                    copied.clone()
+                };
+                ("✓".to_string(), format!("copied \"{}\"", preview), ok)
+            } else {
+                ("●".to_string(), "Ready".to_string(), ok)
             }
-            // Clear the spinner line
-            print!("\r{}\r", " ".repeat(message.len() + 6));
-            let _ = io::stdout().flush();
-        });
-
-        Spinner {
-            running,
-            handle: Some(handle),
         }
-    }
-
-    /// Stops the spinner and clears its line.
-    pub fn stop(&mut self) {
-        self.running.store(false, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
+        Status::Listening => {
+            let frame = LISTENING_FRAMES[app.spinner_frame % LISTENING_FRAMES.len()];
+            (frame.to_string(), "Listening...".to_string(), rec)
         }
-    }
-}
-
-impl Drop for Spinner {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// Starts a "Loading..." spinner.
-pub fn spinner_loading(theme: &Theme) -> Spinner {
-    Spinner::start("Loading...", theme.accent)
-}
-
-/// Starts a "Listening..." spinner.
-pub fn spinner_listening(theme: &Theme) -> Spinner {
-    Spinner::start("Listening...", theme.rec)
-}
-
-/// Starts a "Transcribing..." spinner.
-pub fn spinner_transcribing(theme: &Theme) -> Spinner {
-    Spinner::start("Transcribing...", theme.accent)
-}
-
-/// Prints the transcription confirmation line.
-/// Format: `✓ "{preview}" {latency_ms}ms`
-pub fn print_confirmation(theme: &Theme, text: &str, latency_ms: u64) {
-    let preview = if text.len() > 60 {
-        format!("{}...", &text[..60])
-    } else {
-        text.to_string()
+        Status::Transcribing => {
+            let frame = TRANSCRIBING_FRAMES[app.spinner_frame % TRANSCRIBING_FRAMES.len()];
+            (frame.to_string(), "Transcribing...".to_string(), accent)
+        }
     };
 
-    println!(
-        "  {} \"{}\" {}",
-        "✓".with(theme.ok),
-        preview,
-        format!("{latency_ms}ms").with(theme.dim),
-    );
+    // Show error if present
+    if let Some(ref err) = app.error {
+        let line = Line::from(vec![
+            Span::raw("  "),
+            Span::styled("✗ ", Style::default().fg(Color::Red)),
+            Span::styled(err.as_str(), Style::default().fg(Color::Red)),
+        ]);
+        f.render_widget(Paragraph::new(line), area);
+        return;
+    }
+
+    let line = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(icon, Style::default().fg(color)),
+        Span::raw(" "),
+        Span::styled(text, Style::default().fg(color)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
 }
 
-/// Prints a themed log table.
+/// Draws the waveform visualizer as a single-line bar chart.
+fn draw_waveform(f: &mut ratatui::Frame, area: Rect, app: &App, rec: Color) {
+    if app.waveform.is_empty() {
+        return;
+    }
+    let blocks: String = app
+        .waveform
+        .iter()
+        .map(|&v| {
+            let idx = (v.clamp(0.0, 1.0) * 7.0) as usize;
+            WAVEFORM_BLOCKS[idx]
+        })
+        .collect();
+    let line = Line::from(vec![
+        Span::raw("  "),
+        Span::styled(blocks, Style::default().fg(rec)),
+    ]);
+    f.render_widget(Paragraph::new(line), area);
+}
+
+/// Computes RMS waveform bins from the tail of an audio buffer.
+pub fn snapshot_waveform(buf: &[f32], bins: usize) -> Vec<f32> {
+    if buf.is_empty() || bins == 0 {
+        return vec![0.0; bins];
+    }
+    let window_size = 4800.min(buf.len());
+    let tail = &buf[buf.len() - window_size..];
+    let bin_size = (window_size / bins).max(1);
+
+    (0..bins)
+        .map(|i| {
+            let start = i * bin_size;
+            let end = ((i + 1) * bin_size).min(tail.len());
+            if start >= tail.len() {
+                return 0.0;
+            }
+            let chunk = &tail[start..end];
+            let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt();
+            (rms * 5.0).clamp(0.0, 1.0)
+        })
+        .collect()
+}
+
+/// Draws the activity log (recent transcriptions).
+fn draw_activity(f: &mut ratatui::Frame, area: Rect, app: &App, ok: Color, dim: Color) {
+    if app.activity.is_empty() {
+        return;
+    }
+
+    // Show last N entries that fit in the area
+    let max_entries = area.height as usize;
+    let start = app.activity.len().saturating_sub(max_entries);
+    let visible = &app.activity[start..];
+
+    let items: Vec<ListItem> = visible
+        .iter()
+        .map(|entry| {
+            let preview = if entry.text.len() > 60 {
+                format!("{}...", &entry.text[..60])
+            } else {
+                entry.text.clone()
+            };
+            let line = Line::from(vec![
+                Span::raw("  "),
+                Span::styled("✓ ", Style::default().fg(ok)),
+                Span::raw(format!("\"{}\" ", preview)),
+                Span::styled(format!("{}ms", entry.latency_ms), Style::default().fg(dim)),
+            ]);
+            ListItem::new(line)
+        })
+        .collect();
+
+    let list = List::new(items);
+    f.render_widget(list, area);
+}
+
+/// Draws the ring buffer popup as a centered overlay.
+fn draw_ring_popup(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    ring: &RingState,
+    accent: Color,
+    dim: Color,
+    border: Color,
+) {
+    let total = ring.entries.len();
+    let popup_width = 64u16.min(area.width.saturating_sub(4));
+    let visible = ring.visible_window();
+    let popup_height = (visible.len() as u16 + 4).min(area.height.saturating_sub(2)); // entries + border*2 + hint + header
+
+    let popup_area = centered_rect(popup_width, popup_height, area);
+
+    // Clear the area behind the popup
+    f.render_widget(Clear, popup_area);
+
+    let title = format!(" history ({} of {}) ", ring.selected + 1, total);
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(popup_area);
+    f.render_widget(block, popup_area);
+
+    // Split inner area: entries + hint
+    let inner_chunks = Layout::vertical([
+        Constraint::Min(1),    // entries
+        Constraint::Length(1), // hint
+    ])
+    .split(inner);
+
+    // Entries
+    let window_start = ring.window_start();
+    let items: Vec<ListItem> = visible
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let preview = if entry.len() > (popup_width as usize - 8) {
+                format!(
+                    "{}...",
+                    &entry[..(popup_width as usize - 11).min(entry.len())]
+                )
+            } else {
+                entry.clone()
+            };
+            let is_selected = i + window_start == ring.selected;
+            if is_selected {
+                let line = Line::from(vec![
+                    Span::styled(
+                        " > ",
+                        Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(format!("\"{}\"", preview)),
+                ]);
+                ListItem::new(line)
+            } else {
+                let line = Line::from(vec![
+                    Span::raw("   "),
+                    Span::styled(format!("\"{}\"", preview), Style::default().fg(dim)),
+                ]);
+                ListItem::new(line)
+            }
+        })
+        .collect();
+
+    let list = List::new(items);
+    f.render_widget(list, inner_chunks[0]);
+
+    // Hint
+    let hint = Paragraph::new(Line::from(Span::styled(
+        " ↑/↓ navigate • Enter copy • Esc",
+        Style::default().fg(dim),
+    )));
+    f.render_widget(hint, inner_chunks[1]);
+}
+
+/// Returns a centered rect of given width and height within the parent area.
+fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let x = area.x + (area.width.saturating_sub(width)) / 2;
+    let y = area.y + (area.height.saturating_sub(height)) / 2;
+    Rect::new(x, y, width.min(area.width), height.min(area.height))
+}
+
+/// Extracts the model display name from the full model name/path.
+pub fn model_display_name(model: &str) -> String {
+    model
+        .rsplit('/')
+        .next()
+        .unwrap_or(model)
+        .trim_end_matches(".bin")
+        .to_string()
+}
+
+/// A log entry for display in the table (used by non-interactive `blurt log` command).
+pub struct LogEntry {
+    pub time: String,
+    pub text: String,
+    pub duration_s: f64,
+    pub words: u64,
+}
+
+/// Prints a themed log table (non-interactive, for `blurt log` command).
 pub fn print_log_table(theme: &Theme, entries: &[LogEntry]) {
+    use crossterm::style::{Attribute, Stylize};
+
     if entries.is_empty() {
         println!("{}", "No blurts yet.".with(theme.dim));
         return;
     }
 
-    // Column widths
     let idx_width = entries.len().to_string().len();
-    let time_width = 19; // "YYYY-MM-DD HH:MM:SS"
-    let dur_width = 6; // e.g. "3.45s"
+    let time_width = 19;
+    let dur_width = 6;
     let words_width = 5;
     let text_max = 80;
 
-    // Header separator
     let sep = format!(
         "  {}─{}─{}─{}─{}",
         "─".repeat(idx_width + 1),
@@ -364,75 +728,10 @@ pub fn print_log_table(theme: &Theme, entries: &[LogEntry]) {
     println!("{}", sep.as_str().with(theme.border));
 }
 
-/// A log entry for display in the table.
-pub struct LogEntry {
-    pub time: String,
-    pub text: String,
-    pub duration_s: f64,
-    pub words: u64,
-}
-
-/// Prints a themed vocab table.
-#[cfg(test)]
-pub fn print_vocab_table(theme: &Theme, words: &[String]) {
-    if words.is_empty() {
-        println!(
-            "{}",
-            "No vocab words yet. Add with: blurt add <word>".with(theme.dim)
-        );
-        return;
-    }
-
-    let idx_width = words.len().to_string().len();
-
-    for (i, word) in words.iter().enumerate() {
-        println!(
-            "  {:>width$}  {}",
-            (i + 1)
-                .to_string()
-                .with(theme.accent)
-                .attribute(Attribute::Bold),
-            word,
-            width = idx_width,
-        );
-    }
-
-    println!("{}", format!("{} word(s)", words.len()).with(theme.dim));
-}
-
-/// Prints the quit message.
-#[cfg(test)]
-pub fn print_bye(theme: &Theme) {
-    println!("{}", "bye".with(theme.dim));
-}
-
-/// Extracts the model display name from the full model name/path.
-/// Returns the last segment after "/" split (e.g., "whisper-large-v3-turbo").
-pub fn model_display_name(model: &str) -> String {
-    model
-        .rsplit('/')
-        .next()
-        .unwrap_or(model)
-        .trim_end_matches(".bin")
-        .to_string()
-}
-
-/// Truncates text for preview: first 60 chars, with "..." appended if longer.
-#[cfg(test)]
-pub fn preview_text(text: &str) -> String {
-    if text.len() > 60 {
-        format!("{}...", &text[..60])
-    } else {
-        text.to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config;
-
-    // TEST-015: UI output contains expected strings
 
     #[test]
     fn logo_has_three_lines() {
@@ -449,27 +748,6 @@ mod tests {
                     || line.contains('▄')
             );
         }
-    }
-
-    #[test]
-    fn preview_text_short() {
-        let text = "hello world";
-        assert_eq!(preview_text(text), "hello world");
-    }
-
-    #[test]
-    fn preview_text_exactly_60() {
-        let text = "a".repeat(60);
-        assert_eq!(preview_text(&text), text);
-    }
-
-    #[test]
-    fn preview_text_truncates_at_60_with_dots() {
-        let text = "a".repeat(80);
-        let result = preview_text(&text);
-        assert_eq!(result.len(), 63); // 60 + "..."
-        assert!(result.ends_with("..."));
-        assert!(result.starts_with(&"a".repeat(60)));
     }
 
     #[test]
@@ -497,20 +775,55 @@ mod tests {
     }
 
     #[test]
-    fn spinner_frames_not_empty() {
-        assert!(!SPINNER_FRAMES.is_empty());
+    fn loading_frames_not_empty() {
+        assert!(!LOADING_FRAMES.is_empty());
+    }
+
+    #[test]
+    fn listening_frames_not_empty() {
+        assert!(!LISTENING_FRAMES.is_empty());
+    }
+
+    #[test]
+    fn transcribing_frames_not_empty() {
+        assert!(!TRANSCRIBING_FRAMES.is_empty());
+    }
+
+    #[test]
+    fn waveform_blocks_has_8_chars() {
+        assert_eq!(WAVEFORM_BLOCKS.len(), 8);
+    }
+
+    #[test]
+    fn snapshot_waveform_empty_buffer() {
+        let result = snapshot_waveform(&[], 32);
+        assert_eq!(result.len(), 32);
+        assert!(result.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn snapshot_waveform_with_signal() {
+        let buf = vec![0.1_f32; 4800];
+        let result = snapshot_waveform(&buf, 32);
+        assert_eq!(result.len(), 32);
+        assert!(result.iter().all(|&v| v > 0.0));
+    }
+
+    #[test]
+    fn snapshot_waveform_loud_signal_clamped() {
+        let buf = vec![1.0_f32; 4800];
+        let result = snapshot_waveform(&buf, 32);
+        assert!(result.iter().all(|&v| v <= 1.0));
     }
 
     #[test]
     fn stats_nothing_shown_when_empty() {
-        // Stats with no data should not print (tested via print_stats logic)
         let stats = Stats {
             total_words: 0,
             avg_wpm: 0.0,
             blurt_count: 0,
             vocab_count: 0,
         };
-        // The function just returns early — no panic
         assert_eq!(stats.blurt_count, 0);
         assert_eq!(stats.vocab_count, 0);
     }
@@ -523,7 +836,6 @@ mod tests {
             blurt_count: 10,
             vocab_count: 0,
         };
-        // Verify parts would be constructed correctly
         let mut parts = Vec::new();
         if stats.blurt_count > 0 {
             parts.push(format!("{} words", stats.total_words));
@@ -580,22 +892,18 @@ mod tests {
     }
 
     #[test]
-    fn confirmation_format_short_text() {
-        let text = "hello world";
-        let preview = preview_text(text);
-        let formatted = format!("✓ \"{preview}\" 250ms");
-        assert!(formatted.contains("✓"));
-        assert!(formatted.contains("\"hello world\""));
-        assert!(formatted.contains("250ms"));
+    fn model_display_name_deeply_nested_path() {
+        assert_eq!(model_display_name("a/b/c/d/model.bin"), "model");
     }
 
     #[test]
-    fn confirmation_format_long_text() {
-        let text = "a".repeat(80);
-        let preview = preview_text(&text);
-        let formatted = format!("✓ \"{preview}\" 500ms");
-        assert!(formatted.contains("..."));
-        assert!(formatted.contains("500ms"));
+    fn model_display_name_no_bin_no_slash() {
+        assert_eq!(model_display_name("my-model"), "my-model");
+    }
+
+    #[test]
+    fn model_display_name_empty_string() {
+        assert_eq!(model_display_name(""), "");
     }
 
     #[test]
@@ -611,132 +919,6 @@ mod tests {
     }
 
     #[test]
-    fn bye_message_is_bye() {
-        // print_bye just prints "bye" in dim — verify no panic
-        let theme = config::theme("ocean");
-        // Would print "bye" — just testing it doesn't panic
-        let _ = "bye".with(theme.dim);
-    }
-
-    #[test]
-    fn info_grid_labels() {
-        // Verify the expected label set
-        let labels = ["shortcut", "model", "log", "audio", "vocab"];
-        assert_eq!(labels.len(), 5);
-        assert!(labels.contains(&"shortcut"));
-        assert!(labels.contains(&"model"));
-        assert!(labels.contains(&"log"));
-        assert!(labels.contains(&"audio"));
-        assert!(labels.contains(&"vocab"));
-    }
-
-    #[test]
-    fn spinner_can_start_and_stop() {
-        let theme = config::theme("ocean");
-        let mut spinner = Spinner::start("Test...", theme.accent);
-        thread::sleep(Duration::from_millis(100));
-        spinner.stop();
-        // Should not panic
-    }
-
-    #[test]
-    fn spinner_drop_stops_cleanly() {
-        let theme = config::theme("ocean");
-        {
-            let _spinner = Spinner::start("DropTest...", theme.accent);
-            thread::sleep(Duration::from_millis(50));
-        }
-        // Drop should stop the spinner cleanly
-    }
-
-    // TEST-015: Spinner factory functions
-
-    #[test]
-    fn spinner_loading_creates_and_stops() {
-        let theme = config::theme("ocean");
-        let mut s = spinner_loading(&theme);
-        thread::sleep(Duration::from_millis(50));
-        s.stop();
-    }
-
-    #[test]
-    fn spinner_listening_creates_and_stops() {
-        let theme = config::theme("ocean");
-        let mut s = spinner_listening(&theme);
-        thread::sleep(Duration::from_millis(50));
-        s.stop();
-    }
-
-    #[test]
-    fn spinner_transcribing_creates_and_stops() {
-        let theme = config::theme("ocean");
-        let mut s = spinner_transcribing(&theme);
-        thread::sleep(Duration::from_millis(50));
-        s.stop();
-    }
-
-    // TEST-015: Spinner stop is idempotent
-
-    #[test]
-    fn spinner_double_stop_no_panic() {
-        let theme = config::theme("ocean");
-        let mut s = Spinner::start("Idempotent...", theme.accent);
-        s.stop();
-        s.stop(); // Second stop should be a no-op
-    }
-
-    // TEST-015: preview_text edge cases
-
-    #[test]
-    fn preview_text_empty() {
-        assert_eq!(preview_text(""), "");
-    }
-
-    #[test]
-    fn preview_text_single_char() {
-        assert_eq!(preview_text("x"), "x");
-    }
-
-    #[test]
-    fn preview_text_exactly_61_truncates() {
-        let text = "a".repeat(61);
-        let result = preview_text(&text);
-        assert_eq!(result.len(), 63); // 60 + "..."
-        assert!(result.ends_with("..."));
-    }
-
-    // TEST-015: model_display_name edge cases
-
-    #[test]
-    fn model_display_name_deeply_nested_path() {
-        assert_eq!(model_display_name("a/b/c/d/model.bin"), "model");
-    }
-
-    #[test]
-    fn model_display_name_no_bin_no_slash() {
-        assert_eq!(model_display_name("my-model"), "my-model");
-    }
-
-    #[test]
-    fn model_display_name_empty_string() {
-        assert_eq!(model_display_name(""), "");
-    }
-
-    // TEST-015: SPINNER_FRAMES and SPINNER_INTERVAL
-
-    #[test]
-    fn spinner_frames_has_10_frames() {
-        assert_eq!(SPINNER_FRAMES.len(), 10);
-    }
-
-    #[test]
-    fn spinner_interval_is_80ms() {
-        assert_eq!(SPINNER_INTERVAL, Duration::from_millis(80));
-    }
-
-    // TEST-015: LogEntry fields used in table
-
-    #[test]
     fn log_entry_duration_format() {
         let entry = LogEntry {
             time: "2026-02-18 12:34:56".to_string(),
@@ -748,54 +930,64 @@ mod tests {
         assert_eq!(formatted, "3.45s");
     }
 
-    // TEST-015: print_bye and print_hint don't panic
-
-    #[test]
-    fn print_bye_no_panic() {
-        let theme = config::theme("ocean");
-        print_bye(&theme);
-    }
-
-    #[test]
-    fn print_hint_no_panic() {
-        let theme = config::theme("ocean");
-        print_hint(&theme);
-    }
-
-    // TEST-015: print_stats no panic with valid data
-
-    #[test]
-    fn print_stats_no_panic_with_data() {
-        let theme = config::theme("ocean");
-        let stats = Stats {
-            total_words: 100,
-            avg_wpm: 120.0,
-            blurt_count: 5,
-            vocab_count: 3,
-        };
-        print_stats(&theme, &stats);
-    }
-
-    // TEST-015: empty log table prints message
-
     #[test]
     fn print_log_table_empty_no_panic() {
         let theme = config::theme("ocean");
         print_log_table(&theme, &[]);
     }
 
-    // TEST-015: vocab table prints entries
-
     #[test]
-    fn print_vocab_table_no_panic() {
-        let theme = config::theme("ocean");
-        let words = vec!["hello".to_string(), "world".to_string()];
-        print_vocab_table(&theme, &words);
+    fn to_rat_color_rgb() {
+        let c = crossterm::style::Color::Rgb {
+            r: 30,
+            g: 144,
+            b: 255,
+        };
+        assert_eq!(to_rat_color(c), Color::Rgb(30, 144, 255));
     }
 
     #[test]
-    fn print_vocab_table_empty_no_panic() {
+    fn to_rat_color_basic() {
+        assert_eq!(to_rat_color(crossterm::style::Color::Red), Color::Red);
+        assert_eq!(to_rat_color(crossterm::style::Color::Green), Color::Green);
+    }
+
+    #[test]
+    fn centered_rect_basic() {
+        let area = Rect::new(0, 0, 80, 24);
+        let r = centered_rect(40, 10, area);
+        assert_eq!(r.x, 20);
+        assert_eq!(r.y, 7);
+        assert_eq!(r.width, 40);
+        assert_eq!(r.height, 10);
+    }
+
+    #[test]
+    fn status_eq() {
+        assert_eq!(Status::Loading, Status::Loading);
+        assert_ne!(Status::Loading, Status::Ready);
+    }
+
+    #[test]
+    fn app_new_defaults() {
         let theme = config::theme("ocean");
-        print_vocab_table(&theme, &[]);
+        let app = App::new(
+            theme,
+            "Right ⌘".to_string(),
+            "ggml-large-v3-turbo".to_string(),
+            Stats {
+                total_words: 0,
+                avg_wpm: 0.0,
+                blurt_count: 0,
+                vocab_count: 0,
+            },
+            "0.1.0".to_string(),
+        );
+        assert_eq!(app.status, Status::Loading);
+        assert_eq!(app.spinner_frame, 0);
+        assert!(app.activity.is_empty());
+        assert!(app.ring.is_none());
+        assert!(app.error.is_none());
+        assert!(app.waveform.is_empty());
     }
 }
