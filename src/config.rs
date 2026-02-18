@@ -16,6 +16,10 @@ pub const CHANNELS: u16 = 1;
 /// Model filename.
 pub const MODEL_FILENAME: &str = "ggml-large-v3-turbo.bin";
 
+/// Hugging Face URL for the whisper.cpp GGML model (REQ-007).
+pub const MODEL_URL: &str =
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin";
+
 /// Returns the base blurt directory: `~/.blurt/`.
 pub fn blurt_dir() -> PathBuf {
     dirs::home_dir()
@@ -38,18 +42,24 @@ pub fn vocab_path() -> PathBuf {
     blurt_dir().join("vocab.txt")
 }
 
+/// Returns the models directory: `~/.blurt/models/`.
+pub fn models_dir() -> PathBuf {
+    blurt_dir().join("models")
+}
+
 /// Returns the model file path: `~/.blurt/models/ggml-large-v3-turbo.bin`.
 pub fn model_path() -> PathBuf {
-    blurt_dir().join("models").join(MODEL_FILENAME)
+    models_dir().join(MODEL_FILENAME)
 }
 
 // REQ-002: Directory Management
 
-/// Creates `~/.blurt/` and `~/.blurt/audio/` if they do not exist.
+/// Creates `~/.blurt/`, `~/.blurt/audio/`, and `~/.blurt/models/` if they do not exist.
 /// Idempotent — safe to call multiple times.
 pub fn ensure_dirs() {
     std::fs::create_dir_all(blurt_dir()).expect("failed to create ~/.blurt/");
     std::fs::create_dir_all(audio_dir()).expect("failed to create ~/.blurt/audio/");
+    std::fs::create_dir_all(models_dir()).expect("failed to create ~/.blurt/models/");
 }
 
 // REQ-003: Theme System
@@ -183,6 +193,19 @@ mod tests {
         let path = model_path();
         assert!(path.ends_with(MODEL_FILENAME));
         assert!(path.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn models_dir_ends_with_models() {
+        let dir = models_dir();
+        assert!(dir.ends_with("models"));
+        assert!(dir.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn model_url_points_to_hugging_face() {
+        assert!(MODEL_URL.starts_with("https://huggingface.co/"));
+        assert!(MODEL_URL.ends_with(".bin"));
     }
 
     // TEST-002: ensure_dirs creates directories and is idempotent

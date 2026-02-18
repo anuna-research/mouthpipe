@@ -1,3 +1,4 @@
+use std::io::{Read as _, Write};
 use std::sync::Mutex;
 
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -28,6 +29,7 @@ pub struct Segment {
 pub enum TranscribeError {
     ModelNotFound(String),
     InferenceFailed(String),
+    DownloadFailed(String),
 }
 
 impl std::fmt::Display for TranscribeError {
@@ -35,11 +37,57 @@ impl std::fmt::Display for TranscribeError {
         match self {
             TranscribeError::ModelNotFound(msg) => write!(f, "model not found: {msg}"),
             TranscribeError::InferenceFailed(msg) => write!(f, "inference failed: {msg}"),
+            TranscribeError::DownloadFailed(msg) => write!(f, "download failed: {msg}"),
         }
     }
 }
 
 impl std::error::Error for TranscribeError {}
+
+/// Downloads the whisper model from Hugging Face to `dest`.
+///
+/// Streams the response body in 8 KB chunks to a `.bin.part` temp file,
+/// then atomically renames to the final path on success.
+/// Cleans up the temp file on any error.
+fn download_model(dest: &std::path::Path) -> Result<(), TranscribeError> {
+    let part_path = dest.with_extension("bin.part");
+
+    let result = (|| -> Result<(), TranscribeError> {
+        let resp = ureq::get(config::MODEL_URL)
+            .call()
+            .map_err(|e| TranscribeError::DownloadFailed(format!("{e}")))?;
+
+        let mut file = std::fs::File::create(&part_path)
+            .map_err(|e| TranscribeError::DownloadFailed(format!("create temp file: {e}")))?;
+
+        let mut reader = resp.into_reader();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| TranscribeError::DownloadFailed(format!("read: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n])
+                .map_err(|e| TranscribeError::DownloadFailed(format!("write: {e}")))?;
+        }
+
+        file.flush()
+            .map_err(|e| TranscribeError::DownloadFailed(format!("flush: {e}")))?;
+
+        std::fs::rename(&part_path, dest)
+            .map_err(|e| TranscribeError::DownloadFailed(format!("rename: {e}")))?;
+
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part_path);
+    }
+
+    result
+}
 
 /// Thread-safe whisper model wrapper with lazy loading.
 pub struct WhisperModel {
@@ -70,14 +118,17 @@ impl WhisperModel {
         }
 
         let model_path = config::model_path();
-        if !model_path.exists() {
-            return Err(TranscribeError::ModelNotFound(format!(
-                "{}",
-                model_path.display()
-            )));
-        }
-
         let theme = config::theme("ocean");
+
+        if !model_path.exists() {
+            use crossterm::style::Stylize;
+            println!(
+                "  {}",
+                "Downloading model (~1.5 GB, first run only)...".with(theme.accent)
+            );
+            config::ensure_dirs();
+            download_model(&model_path)?;
+        }
 
         // Show loading spinner
         let mut spinner = tui::spinner_loading(&theme);
@@ -271,17 +322,17 @@ mod tests {
     }
 
     #[test]
-    fn load_model_missing_file_returns_error() {
+    fn load_model_never_returns_model_not_found() {
+        // With auto-download, a missing model file triggers a download attempt
+        // rather than returning ModelNotFound. The result is either:
+        //   - Ok(()) if the download + load succeeds (machine has network + GPU)
+        //   - Err(DownloadFailed) if the download fails (CI, no network)
+        //   - Err(InferenceFailed) if download succeeds but load fails
+        // It should NEVER be Err(ModelNotFound).
         let model = WhisperModel::new();
         let result = model.load_model();
-        // Unless the user has the model installed, this should fail with ModelNotFound
-        // In CI without the model file, this tests the error path
-        if !config::model_path().exists() {
-            assert!(result.is_err());
-            match result.unwrap_err() {
-                TranscribeError::ModelNotFound(_) => {}
-                other => panic!("expected ModelNotFound, got: {other}"),
-            }
+        if let Err(TranscribeError::ModelNotFound(msg)) = &result {
+            panic!("should not get ModelNotFound with auto-download, got: {msg}");
         }
     }
 
@@ -502,6 +553,12 @@ mod tests {
     fn error_display_inference_failed() {
         let err = TranscribeError::InferenceFailed("timeout".to_string());
         assert_eq!(format!("{err}"), "inference failed: timeout");
+    }
+
+    #[test]
+    fn error_display_download_failed() {
+        let err = TranscribeError::DownloadFailed("connection refused".to_string());
+        assert_eq!(format!("{err}"), "download failed: connection refused");
     }
 
     // TranscribeError is Error trait
