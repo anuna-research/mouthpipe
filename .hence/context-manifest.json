@@ -1,13 +1,19 @@
 {
-  "task_id": "cli",
+  "task_id": "clipboard-paste",
   "token_budget": 8000,
-  "tokens_used": 642,
+  "tokens_used": 664,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "CLI via clap derive: default listen mode, add/rm/vocab/log/help/--version subcommands. See REQ-014.",
-      "token_cost": 24,
+      "content": "Port paste_transcription: save clipboard, copy text, Cmd+V via osascript, restore clipboard. See REQ-012.",
+      "token_cost": 26,
       "priority": "PlanMeta"
+    },
+    {
+      "source": "memory/episodic/task-cli-changes",
+      "content": "Modified 3 files (+166, -7): .hence/context-manifest.json, src/cli.rs, src/main.rs",
+      "token_cost": 20,
+      "priority": "AgentMemory"
     },
     {
       "source": "memory/episodic/task-spec-changes",
@@ -41,5 +47,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T09:25:23Z"
+  "constructed_at": "2026-02-18T09:29:12Z"
 }
