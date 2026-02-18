@@ -3,6 +3,7 @@ mod cli;
 mod clipboard;
 mod config;
 mod sound;
+mod tui;
 mod vocab;
 mod wav;
 
