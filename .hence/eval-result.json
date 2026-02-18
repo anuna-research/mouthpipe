@@ -3,26 +3,24 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 5,
-    "insertions": 389,
-    "deletions": 32,
+    "files_changed": 3,
+    "insertions": 320,
+    "deletions": 5,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/cli.rs",
-      "src/config.rs",
-      "src/main.rs",
-      "src/vocab.rs"
+      "src/audio.rs",
+      "src/main.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-vocab-changes",
-      "content": "Modified 5 files (+389, -32): .hence/context-manifest.json, src/cli.rs, src/config.rs, src/main.rs, src/vocab.rs",
+      "key": "task-audio-capture-changes",
+      "content": "Modified 3 files (+320, -5): .hence/context-manifest.json, src/audio.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/vocab-v1",
-  "evaluated_at": "2026-02-18T09:38:11Z"
+  "branch_name": "hence/audio-capture-v1",
+  "evaluated_at": "2026-02-18T09:42:47Z"
 }
