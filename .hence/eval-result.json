@@ -4,24 +4,24 @@
   "exit_code": 0,
   "diff_summary": {
     "files_changed": 4,
-    "insertions": 586,
-    "deletions": 6,
+    "insertions": 385,
+    "deletions": 8,
     "file_list": [
       ".hence/context-manifest.json",
       "src/cli.rs",
-      "src/main.rs",
-      "src/tui.rs"
+      "src/logging.rs",
+      "src/main.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-tui-changes",
-      "content": "Modified 4 files (+586, -6): .hence/context-manifest.json, src/cli.rs, src/main.rs, src/tui.rs",
+      "key": "task-jsonl-logging-changes",
+      "content": "Modified 4 files (+385, -8): .hence/context-manifest.json, src/cli.rs, src/logging.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/tui-v1",
-  "evaluated_at": "2026-02-18T09:49:17Z"
+  "branch_name": "hence/jsonl-logging-v1",
+  "evaluated_at": "2026-02-18T09:53:49Z"
 }
