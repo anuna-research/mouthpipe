@@ -1,0 +1,15 @@
+{
+  "task_id": "spec",
+  "token_budget": 8000,
+  "tokens_used": 28,
+  "elements_selected": [
+    {
+      "source": "plan-meta/description",
+      "content": "Write USDD specification (docs/SPEC-001.md) with REQ, NFR, ADR, CON, TEST identifiers covering all Python features",
+      "token_cost": 28,
+      "priority": "PlanMeta"
+    }
+  ],
+  "elements_excluded": [],
+  "constructed_at": "2026-02-18T04:19:16Z"
+}

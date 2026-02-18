@@ -1,0 +1,24 @@
+{
+  "recommended_status": "completed",
+  "confidence": 1.0,
+  "exit_code": 0,
+  "diff_summary": {
+    "files_changed": 1,
+    "insertions": 356,
+    "deletions": 99,
+    "file_list": [
+      "docs/SPEC-001.md"
+    ],
+    "dirty_files": 1
+  },
+  "learnings": [
+    {
+      "key": "task-spec-changes",
+      "content": "Modified 1 files (+356, -99): docs/SPEC-001.md",
+      "memory_type": "episodic",
+      "confidence": 0.8
+    }
+  ],
+  "branch_name": "hence/spec-v1",
+  "evaluated_at": "2026-02-18T04:28:43Z"
+}
