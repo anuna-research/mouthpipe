@@ -4,6 +4,7 @@ mod clipboard;
 mod config;
 mod keyboard;
 mod logging;
+mod ring;
 mod sound;
 mod tui;
 mod vocab;

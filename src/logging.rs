@@ -54,7 +54,7 @@ pub fn append_entry(text: &str, audio_path: &Path, duration_s: f64, words: u64) 
 }
 
 /// Reads all valid entries from the JSONL log, skipping malformed lines.
-fn read_entries(path: &Path) -> Vec<LogEntry> {
+pub fn read_entries(path: &Path) -> Vec<LogEntry> {
     let file = match fs::File::open(path) {
         Ok(f) => f,
         Err(_) => return Vec::new(),

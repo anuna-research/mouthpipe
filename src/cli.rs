@@ -9,6 +9,7 @@ use crate::clipboard;
 use crate::config;
 use crate::keyboard;
 use crate::logging;
+use crate::ring::{self, RingBuffer, RingEvent};
 use crate::sound;
 use crate::tui;
 use crate::vocab;
@@ -34,12 +35,24 @@ pub fn run() -> i32 {
 
     // No subcommand — default listen mode
     if args.len() == 1 {
-        return listen_mode();
+        return listen_mode(None);
     }
 
     let cmd = &args[1];
 
     match cmd.as_str() {
+        // --key <value>: set shortcut and enter listen mode
+        "--key" => {
+            if let Some(val) = args.get(2) {
+                listen_mode(Some(val))
+            } else {
+                eprintln!(
+                    "{}",
+                    "--key requires a value (e.g. --key ctrl, --key cmd+shift)".with(Color::Red)
+                );
+                1
+            }
+        }
         // Priority 3: log [-n N]
         "log" => {
             let n = parse_log_n(&args[2..]);
@@ -78,7 +91,7 @@ pub fn run() -> i32 {
 }
 
 /// REQ-017: Main loop orchestration — listen mode.
-fn listen_mode() -> i32 {
+fn listen_mode(key_flag: Option<&str>) -> i32 {
     // Verify macOS platform
     if std::env::consts::OS != "macos" {
         eprintln!(
@@ -89,6 +102,9 @@ fn listen_mode() -> i32 {
 
     // Create directories
     config::ensure_dirs();
+
+    // Resolve shortcut: --key flag > saved file > default cmd_r
+    let shortcut_keys = config::resolve_shortcut(key_flag);
 
     // Load stats from JSONL log
     let log_stats = logging::load_stats();
@@ -103,7 +119,7 @@ fn listen_mode() -> i32 {
     tui::print_banner(&theme, env!("CARGO_PKG_VERSION"));
     tui::print_info_grid(
         &theme,
-        &keyboard::shortcut_display(),
+        &keyboard::shortcut_display(&shortcut_keys),
         &tui::model_display_name(config::MODEL),
         &config::jsonl_path().display().to_string(),
         &config::audio_dir().display().to_string(),
@@ -158,6 +174,21 @@ fn listen_mode() -> i32 {
         return 1;
     }
 
+    // Create ring buffer for history browsing
+    let (ring_buf, ring_rx) = RingBuffer::new();
+    let ring_buf = Arc::new(ring_buf);
+
+    // Spawn ring buffer UI thread
+    {
+        let ring_buf = Arc::clone(&ring_buf);
+        std::thread::Builder::new()
+            .name("ring-ui".to_string())
+            .spawn(move || {
+                ring::run_ring_ui(ring_rx, ring_buf, theme);
+            })
+            .expect("failed to spawn ring buffer UI thread");
+    }
+
     // Start global keyboard listener (blocks main thread)
     let on_press = {
         let recorder = Arc::clone(&recorder);
@@ -187,7 +218,66 @@ fn listen_mode() -> i32 {
         }
     };
 
-    if let Err(e) = keyboard::start_listener(on_press, on_release) {
+    let on_double_tap = {
+        let ring_buf = Arc::clone(&ring_buf);
+        let recorder = Arc::clone(&recorder);
+        let spinner = Arc::clone(&spinner);
+        move || {
+            // Cancel any in-progress recording from the second tap
+            {
+                let mut rec = recorder.lock().unwrap();
+                if rec.is_recording() {
+                    rec.stop();
+                }
+            }
+            // Stop the spinner synchronously before showing ring buffer
+            {
+                let mut sp = spinner.lock().unwrap();
+                if let Some(s) = sp.as_mut() {
+                    s.stop();
+                }
+                *sp = None;
+            }
+            ring_buf.activate();
+            ring_buf.send(RingEvent::Activate);
+        }
+    };
+
+    let on_key = {
+        let ring_buf = Arc::clone(&ring_buf);
+        move |key: &str, is_press: bool| -> bool {
+            if !ring_buf.is_active() {
+                return false;
+            }
+            // Only handle key presses (not releases) for navigation
+            if !is_press {
+                return true; // Consume releases too while ring is active
+            }
+            match key {
+                "uparrow" => {
+                    ring_buf.send(RingEvent::Up);
+                    true
+                }
+                "downarrow" => {
+                    ring_buf.send(RingEvent::Down);
+                    true
+                }
+                "return" => {
+                    ring_buf.send(RingEvent::Enter);
+                    true
+                }
+                "escape" => {
+                    ring_buf.send(RingEvent::Escape);
+                    true
+                }
+                _ => true, // Consume all keys while ring buffer is active
+            }
+        }
+    };
+
+    if let Err(e) =
+        keyboard::start_listener(shortcut_keys, on_press, on_release, on_double_tap, on_key)
+    {
         eprintln!("{}", format!("{e}").with(Color::Red));
         return 1;
     }
@@ -235,7 +325,6 @@ fn stop_recording(
         if !rec.is_recording() {
             return;
         }
-
         // Play "off" sound
         sound::play_off();
 
@@ -356,6 +445,8 @@ fn show_help() {
     println!();
     println!("  {}", "Usage:".attribute(Attribute::Bold));
     println!("    blurt                      start listening (hold shortcut to record)");
+    println!("    blurt --key <key>          set shortcut key and start listening");
+    println!("                               examples: --key ctrl, --key cmd+shift");
     println!("    blurt add <word/phrase>     add word to vocab for better recognition");
     println!("    blurt rm <word/phrase>      remove word from vocab");
     println!("    blurt vocab                 list vocab words");

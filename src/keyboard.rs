@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::Instant;
 
 use rdev::{Event, EventType, Key, listen};
 
@@ -54,6 +55,7 @@ pub fn check_accessibility(prompt: bool) -> bool {
 }
 
 /// Default shortcut: right Command held.
+#[cfg(test)]
 pub const SHORTCUT: &[&str] = &["cmd_r"];
 
 /// Errors from the keyboard listener.
@@ -116,46 +118,112 @@ pub fn key_display_name(key: &str) -> &str {
     }
 }
 
-/// Returns the display string for the default shortcut.
-pub fn shortcut_display() -> String {
-    SHORTCUT
-        .iter()
+/// Returns the display string for the given shortcut keys.
+pub fn shortcut_display(keys: &[String]) -> String {
+    keys.iter()
         .map(|k| key_display_name(k))
         .collect::<Vec<_>>()
         .join(" + ")
 }
 
+/// Maximum hold duration for a tap to count as "short" (for double-tap detection).
+const SHORT_TAP_MS: u128 = 300;
+
+/// Maximum gap between two short taps for a double-tap.
+const DOUBLE_TAP_WINDOW_MS: u128 = 500;
+
 /// Starts the global keyboard listener. Blocks the calling thread.
 ///
-/// Calls `on_press` when the shortcut is fully pressed (all keys in `SHORTCUT` held)
+/// Calls `on_press` when the shortcut is fully pressed (all keys in `shortcut_keys` held)
 /// and `on_release` when the shortcut is no longer fully held.
 ///
+/// `on_double_tap` is called when the shortcut key is tapped twice quickly
+/// (each hold < 300ms, gap < 500ms).
+///
+/// `on_key` receives all key events as `(normalized_name, is_press)`. If it returns
+/// `true`, the event is consumed and shortcut logic is skipped.
+///
 /// The caller is responsible for managing recording state to prevent redundant calls.
-pub fn start_listener<P, R>(mut on_press: P, mut on_release: R) -> Result<(), ListenerError>
+pub fn start_listener<P, R, D, K>(
+    shortcut_keys: Vec<String>,
+    mut on_press: P,
+    mut on_release: R,
+    mut on_double_tap: D,
+    mut on_key: K,
+) -> Result<(), ListenerError>
 where
     P: FnMut() + Send + 'static,
     R: FnMut() + Send + 'static,
+    D: FnMut() + Send + 'static,
+    K: FnMut(&str, bool) -> bool + Send + 'static,
 {
-    let shortcut: HashSet<String> = SHORTCUT.iter().map(|s| s.to_string()).collect();
+    let shortcut: HashSet<String> = shortcut_keys.into_iter().collect();
     let mut pressed_keys: HashSet<String> = HashSet::new();
     let mut shortcut_active = false;
+    let mut press_time: Option<Instant> = None;
+
+    // Double-tap state
+    let mut last_short_tap: Option<Instant> = None;
+
+    // Minimum hold duration to debounce macOS modifier key oscillation
+    const DEBOUNCE_MS: u128 = 80;
 
     let callback = move |event: Event| match event.event_type {
         EventType::KeyPress(key) => {
             let normalized = normalize_key(&key);
+
+            // Route to on_key first — if consumed, skip shortcut logic
+            if on_key(&normalized, true) {
+                return;
+            }
+
             pressed_keys.insert(normalized);
 
             if !shortcut_active && shortcut.is_subset(&pressed_keys) {
                 shortcut_active = true;
+                press_time = Some(Instant::now());
                 on_press();
             }
         }
         EventType::KeyRelease(key) => {
             let normalized = normalize_key(&key);
+
+            // Route to on_key first — if consumed, skip shortcut logic
+            if on_key(&normalized, false) {
+                return;
+            }
+
             pressed_keys.remove(&normalized);
 
             if shortcut_active && !shortcut.is_subset(&pressed_keys) {
+                // Debounce: ignore spurious releases within DEBOUNCE_MS of press
+                if let Some(t) = press_time
+                    && t.elapsed().as_millis() < DEBOUNCE_MS
+                {
+                    // Re-insert the key — treat as still held
+                    pressed_keys.insert(normalize_key(&key));
+                    return;
+                }
                 shortcut_active = false;
+
+                // Double-tap detection: check if this was a short tap
+                let hold_ms = press_time
+                    .map(|t| t.elapsed().as_millis())
+                    .unwrap_or(u128::MAX);
+                if hold_ms < SHORT_TAP_MS {
+                    if let Some(prev) = last_short_tap
+                        && prev.elapsed().as_millis() < DOUBLE_TAP_WINDOW_MS
+                    {
+                        // Double-tap detected — on_double_tap handles cleanup
+                        on_double_tap();
+                        last_short_tap = None;
+                        return;
+                    }
+                    last_short_tap = Some(Instant::now());
+                } else {
+                    last_short_tap = None;
+                }
+
                 on_release();
             }
         }
@@ -257,8 +325,16 @@ mod tests {
 
     #[test]
     fn shortcut_display_is_right_cmd() {
-        let display = shortcut_display();
+        let keys = vec!["cmd_r".to_string()];
+        let display = shortcut_display(&keys);
         assert_eq!(display, "Right \u{2318}");
+    }
+
+    #[test]
+    fn shortcut_display_chord() {
+        let keys = vec!["cmd".to_string(), "shift".to_string()];
+        let display = shortcut_display(&keys);
+        assert_eq!(display, "\u{2318} + \u{21e7}");
     }
 
     // TEST-010: Shortcut set matching

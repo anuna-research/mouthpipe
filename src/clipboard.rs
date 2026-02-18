@@ -39,6 +39,11 @@ pub fn paste_transcription(text: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Copies text to the system clipboard (without pasting).
+pub fn copy_text(text: &str) -> io::Result<()> {
+    pbcopy(text.as_bytes())
+}
+
 /// Reads current clipboard contents as raw bytes.
 fn pbpaste() -> io::Result<Vec<u8>> {
     let output = Command::new("pbpaste").output()?;

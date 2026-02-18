@@ -103,6 +103,7 @@ impl WhisperModel {
     }
 
     /// Returns whether the model is currently loaded.
+    #[cfg(test)]
     pub fn is_loaded(&self) -> bool {
         self.ctx.lock().unwrap().is_some()
     }
@@ -129,6 +130,10 @@ impl WhisperModel {
             config::ensure_dirs();
             download_model(&model_path)?;
         }
+
+        // Suppress whisper.cpp/ggml C-level debug output.
+        // With no log_backend or tracing_backend feature enabled, logs are discarded.
+        whisper_rs::install_logging_hooks();
 
         // Show loading spinner
         let mut spinner = tui::spinner_loading(&theme);
@@ -159,11 +164,8 @@ impl WhisperModel {
 
         spinner.stop();
 
-        // Print "Ready." in ok color, then reprint the hint
-        // (the original hint scrolls off screen due to whisper.cpp debug output)
         use crossterm::style::Stylize;
         println!("  {}", "Ready.".with(theme.ok));
-        tui::print_hint(&theme);
 
         *guard = Some(ctx);
         Ok(())

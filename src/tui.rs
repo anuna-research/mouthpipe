@@ -150,8 +150,78 @@ pub fn print_stats(theme: &Theme, stats: &Stats) {
 pub fn print_hint(theme: &Theme) {
     println!(
         "{}",
-        "  ctrl+c quit • hold shortcut to record".with(theme.dim)
+        "  ctrl+c quit • hold shortcut to record • double-tap for history".with(theme.dim)
     );
+}
+
+/// Prints the ring buffer header: "history (N of M)".
+pub fn print_ring_header(theme: &Theme, selected: usize, total: usize) {
+    let label = format!(" history ({selected} of {total}) ");
+    let rule_len = 40usize.saturating_sub(label.len());
+    println!(
+        "  {}{}",
+        format!("──{label}").with(theme.border),
+        "─".repeat(rule_len).with(theme.border),
+    );
+}
+
+/// Prints the visible ring buffer entries with `>` on the selected one.
+pub fn print_ring_entries(theme: &Theme, entries: &[String], selected_in_window: usize) {
+    for (i, entry) in entries.iter().enumerate() {
+        let preview = if entry.len() > 70 {
+            format!("{}...", &entry[..70])
+        } else {
+            entry.clone()
+        };
+        if i == selected_in_window {
+            println!(
+                "  {} \"{}\"",
+                ">".with(theme.accent).attribute(Attribute::Bold),
+                preview,
+            );
+        } else {
+            println!("    \"{}\"", preview.as_str().with(theme.dim));
+        }
+    }
+}
+
+/// Prints the ring buffer navigation hint.
+pub fn print_ring_hint(theme: &Theme) {
+    println!(
+        "{}",
+        "  ↑/↓ navigate • Enter paste • Esc cancel".with(theme.dim)
+    );
+}
+
+/// Prints confirmation after copying from the ring buffer.
+pub fn print_ring_copied(theme: &Theme, text: &str) {
+    let preview = if text.len() > 50 {
+        format!("{}...", &text[..50])
+    } else {
+        text.to_string()
+    };
+    println!(
+        "  {} \"{}\"",
+        "copied".with(theme.ok).attribute(Attribute::Bold),
+        preview.as_str().with(theme.dim),
+    );
+}
+
+/// Prints "No history yet." and a blank line for an empty ring buffer.
+pub fn print_ring_empty(theme: &Theme) {
+    println!("  {}", "No history yet.".with(theme.dim));
+}
+
+/// Clears N lines above the cursor (used to erase the ring buffer overlay).
+pub fn clear_ring(lines: usize) {
+    use crossterm::cursor;
+    use crossterm::execute;
+    use crossterm::terminal::{Clear, ClearType};
+
+    let mut stdout = io::stdout();
+    for _ in 0..lines {
+        let _ = execute!(stdout, cursor::MoveUp(1), Clear(ClearType::CurrentLine));
+    }
 }
 
 /// Handle for a running spinner. Call `stop()` to clear it.
@@ -297,6 +367,7 @@ pub struct LogEntry {
 }
 
 /// Prints a themed vocab table.
+#[cfg(test)]
 pub fn print_vocab_table(theme: &Theme, words: &[String]) {
     if words.is_empty() {
         println!(
@@ -324,6 +395,7 @@ pub fn print_vocab_table(theme: &Theme, words: &[String]) {
 }
 
 /// Prints the quit message.
+#[cfg(test)]
 pub fn print_bye(theme: &Theme) {
     println!("{}", "bye".with(theme.dim));
 }
@@ -340,6 +412,7 @@ pub fn model_display_name(model: &str) -> String {
 }
 
 /// Truncates text for preview: first 60 chars, with "..." appended if longer.
+#[cfg(test)]
 pub fn preview_text(text: &str) -> String {
     if text.len() > 60 {
         format!("{}...", &text[..60])
