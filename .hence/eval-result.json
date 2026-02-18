@@ -3,25 +3,24 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 4,
-    "insertions": 385,
-    "deletions": 8,
+    "files_changed": 3,
+    "insertions": 462,
+    "deletions": 5,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/cli.rs",
-      "src/logging.rs",
-      "src/main.rs"
+      "src/main.rs",
+      "src/whisper.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-jsonl-logging-changes",
-      "content": "Modified 4 files (+385, -8): .hence/context-manifest.json, src/cli.rs, src/logging.rs, src/main.rs",
+      "key": "task-whisper-load-changes",
+      "content": "Modified 3 files (+462, -5): .hence/context-manifest.json, src/main.rs, src/whisper.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/jsonl-logging-v1",
-  "evaluated_at": "2026-02-18T09:53:49Z"
+  "branch_name": "hence/whisper-load-v1",
+  "evaluated_at": "2026-02-18T09:59:59Z"
 }
