@@ -1,12 +1,12 @@
 {
-  "task_id": "keyboard-listener",
+  "task_id": "hallucination-detect",
   "token_budget": 8000,
-  "tokens_used": 784,
+  "tokens_used": 772,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Global hotkey via rdev. Right Cmd hold-to-record, key normalization, Accessibility permission. See REQ-010, REQ-011, ADR-002.",
-      "token_cost": 31,
+      "content": "Port _is_hallucination() plus RMS silence and min-duration checks. See REQ-009.",
+      "token_cost": 19,
       "priority": "PlanMeta"
     },
     {
@@ -77,5 +77,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T10:00:05Z"
+  "constructed_at": "2026-02-18T10:05:18Z"
 }
