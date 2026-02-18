@@ -158,6 +158,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     {
         let theme_dim = theme.dim;
         ctrlc::set_handler(move || {
+            restore_terminal_echo();
             println!("{}", "bye".with(theme_dim));
             std::process::exit(0);
         })
@@ -188,6 +189,10 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
             })
             .expect("failed to spawn ring buffer UI thread");
     }
+
+    // Disable terminal echo so rdev-captured key events don't leak escape
+    // sequences into the terminal (e.g. ^[ for Escape, ^[[B for Down arrow).
+    disable_terminal_echo();
 
     // Start global keyboard listener (blocks main thread)
     let on_press = {
@@ -290,10 +295,12 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     if let Err(e) =
         keyboard::start_listener(shortcut_keys, on_press, on_release, on_double_tap, on_key)
     {
+        restore_terminal_echo();
         eprintln!("{}", format!("{e}").with(Color::Red));
         return 1;
     }
 
+    restore_terminal_echo();
     0
 }
 
@@ -510,6 +517,16 @@ fn add_vocab(phrase: &str) {
 /// Removes a word/phrase from vocab.
 fn rm_vocab(phrase: &str) {
     crate::vocab::rm_vocab(phrase);
+}
+
+/// Disables terminal echo so rdev key events don't appear as escape sequences.
+fn disable_terminal_echo() {
+    let _ = std::process::Command::new("stty").arg("-echo").status();
+}
+
+/// Restores terminal echo (called on exit).
+fn restore_terminal_echo() {
+    let _ = std::process::Command::new("stty").arg("echo").status();
 }
 
 #[cfg(test)]
