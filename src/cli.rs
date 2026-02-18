@@ -99,10 +99,9 @@ fn show_help() {
     println!("    blurt --version             show version");
 }
 
-/// Placeholder: show recent transcriptions.
+/// Shows recent transcriptions from the JSONL log.
 fn show_log(n: usize) {
-    // Will be implemented by the log/JSONL task
-    println!("show_log({n}): not yet implemented");
+    crate::logging::show_log(n);
 }
 
 /// Lists all vocab words.
