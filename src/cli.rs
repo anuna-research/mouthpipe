@@ -297,6 +297,9 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     0
 }
 
+/// Delay before showing sound/spinner, so short taps during double-tap are silent.
+const PRESS_CONFIRM_MS: u64 = 300;
+
 /// REQ-004: Start recording — called from keyboard press callback in a daemon thread.
 fn start_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
@@ -304,25 +307,44 @@ fn start_recording(
     ring_buf: &Arc<RingBuffer>,
     theme: &config::Theme,
 ) {
-    let mut rec = recorder.lock().unwrap();
+    {
+        let mut rec = recorder.lock().unwrap();
 
-    // Bail out if ring buffer is active (double-tap in progress)
-    if rec.is_recording() || ring_buf.is_active() {
-        return;
+        // Bail out if ring buffer is active (double-tap in progress)
+        if rec.is_recording() || ring_buf.is_active() {
+            return;
+        }
+
+        if let Err(e) = rec.start() {
+            eprintln!("{}", format!("audio error: {e}").with(Color::Red));
+            return;
+        }
     }
+    // Recorder lock released — audio is now being captured.
 
-    if let Err(e) = rec.start() {
-        eprintln!("{}", format!("audio error: {e}").with(Color::Red));
-        return;
-    }
+    // Delay sound + spinner so short taps (during double-tap) are invisible.
+    // If the recording stops before the delay, nothing is shown.
+    let recorder = Arc::clone(recorder);
+    let spinner = Arc::clone(spinner);
+    let ring_buf = Arc::clone(ring_buf);
+    let theme = *theme;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(PRESS_CONFIRM_MS));
 
-    // Play "on" sound
-    sound::play_on();
+        let rec = recorder.lock().unwrap();
+        if !rec.is_recording() || ring_buf.is_active() {
+            return;
+        }
+        drop(rec);
 
-    // Start "Listening..." spinner (while still holding recorder lock
-    // to prevent race with on_double_tap)
-    let mut sp = spinner.lock().unwrap();
-    *sp = Some(tui::spinner_listening(theme));
+        sound::play_on();
+
+        let mut sp = spinner.lock().unwrap();
+        if ring_buf.is_active() {
+            return;
+        }
+        *sp = Some(tui::spinner_listening(&theme));
+    });
 }
 
 /// REQ-005: Stop recording — called from keyboard release callback in a daemon thread.
@@ -340,13 +362,13 @@ fn stop_recording(
         if !rec.is_recording() {
             return;
         }
-        // Play "off" sound
-        sound::play_off();
 
-        // Stop "Listening..." spinner
+        // Stop "Listening..." spinner and play "off" sound only if the spinner
+        // was started (recording lasted > PRESS_CONFIRM_MS)
         {
             let mut sp = spinner.lock().unwrap();
             if let Some(s) = sp.as_mut() {
+                sound::play_off();
                 s.stop();
             }
             *sp = None;
