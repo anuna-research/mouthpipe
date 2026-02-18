@@ -4,23 +4,23 @@
   "exit_code": 0,
   "diff_summary": {
     "files_changed": 3,
-    "insertions": 462,
-    "deletions": 5,
+    "insertions": 264,
+    "deletions": 3,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/main.rs",
-      "src/whisper.rs"
+      "src/keyboard.rs",
+      "src/main.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-whisper-load-changes",
-      "content": "Modified 3 files (+462, -5): .hence/context-manifest.json, src/main.rs, src/whisper.rs",
+      "key": "task-keyboard-listener-changes",
+      "content": "Modified 3 files (+264, -3): .hence/context-manifest.json, src/keyboard.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/whisper-load-v1",
-  "evaluated_at": "2026-02-18T09:59:59Z"
+  "branch_name": "hence/keyboard-listener-v1",
+  "evaluated_at": "2026-02-18T10:05:13Z"
 }
