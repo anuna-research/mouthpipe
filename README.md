@@ -94,6 +94,10 @@ If you were using the Python version of blurt (`pip install blurt`), migration i
 - Accessibility permission for global hotkey
 - ~1.5 GB disk space for the Whisper model
 
+## Credits
+
+Rust port of [blurt v0.4.1](https://github.com/satyaborg/blurt) by [@satyaborg](https://github.com/satyaborg).
+
 ## License
 
 MIT
