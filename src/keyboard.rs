@@ -257,4 +257,88 @@ mod tests {
         let msg = format!("{err}");
         assert!(msg.contains("test error"));
     }
+
+    // TEST-010: Shortcut is specifically cmd_r
+
+    #[test]
+    fn shortcut_contains_cmd_r() {
+        assert_eq!(SHORTCUT, &["cmd_r"]);
+    }
+
+    #[test]
+    fn shortcut_has_one_key() {
+        assert_eq!(SHORTCUT.len(), 1);
+    }
+
+    // TEST-010: Pressed keys simulation — full cycle
+
+    #[test]
+    fn shortcut_press_release_cycle() {
+        let shortcut: HashSet<String> = SHORTCUT.iter().map(|s| s.to_string()).collect();
+        let mut pressed: HashSet<String> = HashSet::new();
+
+        // Start: nothing pressed, shortcut not active
+        assert!(!shortcut.is_subset(&pressed));
+
+        // Press cmd_r → shortcut active
+        pressed.insert("cmd_r".to_string());
+        assert!(shortcut.is_subset(&pressed));
+
+        // Release cmd_r → shortcut inactive
+        pressed.remove("cmd_r");
+        assert!(!shortcut.is_subset(&pressed));
+    }
+
+    // TEST-010: Normalize key for letter keys
+
+    #[test]
+    fn normalize_letter_key() {
+        let result = normalize_key(&Key::KeyA);
+        assert_eq!(result, "keya");
+    }
+
+    // TEST-011: ListenerError is Error trait
+
+    #[test]
+    fn listener_error_is_std_error() {
+        let err: Box<dyn std::error::Error> = Box::new(ListenerError::PermissionDenied);
+        assert!(err.to_string().contains("Accessibility"));
+    }
+
+    // TEST-010: Display names for left/right variants
+
+    #[test]
+    fn display_name_cmd_l() {
+        assert_eq!(key_display_name("cmd_l"), "Left \u{2318}");
+    }
+
+    #[test]
+    fn display_name_ctrl_l() {
+        assert_eq!(key_display_name("ctrl_l"), "Left \u{2303}");
+    }
+
+    #[test]
+    fn display_name_ctrl_r() {
+        assert_eq!(key_display_name("ctrl_r"), "Right \u{2303}");
+    }
+
+    #[test]
+    fn display_name_alt_l() {
+        assert_eq!(key_display_name("alt_l"), "Left \u{2325}");
+    }
+
+    #[test]
+    fn display_name_alt_r() {
+        assert_eq!(key_display_name("alt_r"), "Right \u{2325}");
+    }
+
+    #[test]
+    fn display_name_shift_l() {
+        assert_eq!(key_display_name("shift_l"), "Left \u{21e7}");
+    }
+
+    #[test]
+    fn display_name_shift_r() {
+        assert_eq!(key_display_name("shift_r"), "Right \u{21e7}");
+    }
 }

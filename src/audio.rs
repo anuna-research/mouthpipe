@@ -305,4 +305,89 @@ mod tests {
             assert!(*recording);
         }
     }
+
+    // TEST-INT-001: Recording state machine simulation
+
+    #[test]
+    fn recorder_state_machine_not_recording_to_stop() {
+        // Stopping when not recording should be a no-op
+        let mut rec = AudioRecorder::new();
+        assert!(!rec.is_recording());
+        let result = rec.stop();
+        assert!(result.is_none());
+        assert!(!rec.is_recording());
+    }
+
+    #[test]
+    fn buffer_concurrent_access() {
+        // Simulate concurrent writes from multiple "callbacks"
+        let buffer: AudioBuffer = Arc::new(Mutex::new(Vec::new()));
+
+        let handles: Vec<_> = (0..4)
+            .map(|i| {
+                let buf = Arc::clone(&buffer);
+                std::thread::spawn(move || {
+                    let samples = vec![i as f32 * 0.1; 100];
+                    let mut b = buf.lock().unwrap();
+                    b.extend_from_slice(&samples);
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let buf = buffer.lock().unwrap();
+        assert_eq!(buf.len(), 400); // 4 threads × 100 samples
+    }
+
+    // TEST-005: Duration edge cases
+
+    #[test]
+    fn duration_large_count() {
+        // 10 minutes of audio
+        let samples = 16000 * 600;
+        assert_eq!(duration_secs(samples), 600.0);
+    }
+
+    #[test]
+    fn duration_one_sample() {
+        // 1 sample / 16000 = 0.0000625 → rounds to 0.0
+        assert_eq!(duration_secs(1), 0.0);
+    }
+
+    // TEST-005: RMS with mixed signal
+
+    #[test]
+    fn rms_of_alternating_signal() {
+        // Alternating +0.5, -0.5 → RMS = 0.5
+        let samples: Vec<f32> = (0..1000)
+            .map(|i| if i % 2 == 0 { 0.5 } else { -0.5 })
+            .collect();
+        let rms = rms_energy(&samples);
+        assert!((rms - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rms_of_single_sample() {
+        assert_eq!(rms_energy(&[0.5]), 0.5);
+    }
+
+    // TEST-005: MIN_DURATION_SECS boundary
+
+    #[test]
+    fn min_duration_boundary() {
+        // 8000 samples = 0.5s, exactly at boundary
+        let dur = duration_secs(8000);
+        assert!(dur >= MIN_DURATION_SECS);
+
+        // 7999 samples = 0.499... → rounds to 0.5
+        let dur = duration_secs(7999);
+        assert!(dur >= MIN_DURATION_SECS);
+
+        // 7900 samples = 0.49375 → rounds to 0.49, below threshold
+        let dur = duration_secs(7900);
+        assert!(dur < MIN_DURATION_SECS);
+    }
 }

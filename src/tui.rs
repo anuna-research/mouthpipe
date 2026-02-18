@@ -569,4 +569,154 @@ mod tests {
         }
         // Drop should stop the spinner cleanly
     }
+
+    // TEST-015: Spinner factory functions
+
+    #[test]
+    fn spinner_loading_creates_and_stops() {
+        let theme = config::theme("ocean");
+        let mut s = spinner_loading(&theme);
+        thread::sleep(Duration::from_millis(50));
+        s.stop();
+    }
+
+    #[test]
+    fn spinner_listening_creates_and_stops() {
+        let theme = config::theme("ocean");
+        let mut s = spinner_listening(&theme);
+        thread::sleep(Duration::from_millis(50));
+        s.stop();
+    }
+
+    #[test]
+    fn spinner_transcribing_creates_and_stops() {
+        let theme = config::theme("ocean");
+        let mut s = spinner_transcribing(&theme);
+        thread::sleep(Duration::from_millis(50));
+        s.stop();
+    }
+
+    // TEST-015: Spinner stop is idempotent
+
+    #[test]
+    fn spinner_double_stop_no_panic() {
+        let theme = config::theme("ocean");
+        let mut s = Spinner::start("Idempotent...", theme.accent);
+        s.stop();
+        s.stop(); // Second stop should be a no-op
+    }
+
+    // TEST-015: preview_text edge cases
+
+    #[test]
+    fn preview_text_empty() {
+        assert_eq!(preview_text(""), "");
+    }
+
+    #[test]
+    fn preview_text_single_char() {
+        assert_eq!(preview_text("x"), "x");
+    }
+
+    #[test]
+    fn preview_text_exactly_61_truncates() {
+        let text = "a".repeat(61);
+        let result = preview_text(&text);
+        assert_eq!(result.len(), 63); // 60 + "..."
+        assert!(result.ends_with("..."));
+    }
+
+    // TEST-015: model_display_name edge cases
+
+    #[test]
+    fn model_display_name_deeply_nested_path() {
+        assert_eq!(model_display_name("a/b/c/d/model.bin"), "model");
+    }
+
+    #[test]
+    fn model_display_name_no_bin_no_slash() {
+        assert_eq!(model_display_name("my-model"), "my-model");
+    }
+
+    #[test]
+    fn model_display_name_empty_string() {
+        assert_eq!(model_display_name(""), "");
+    }
+
+    // TEST-015: SPINNER_FRAMES and SPINNER_INTERVAL
+
+    #[test]
+    fn spinner_frames_has_10_frames() {
+        assert_eq!(SPINNER_FRAMES.len(), 10);
+    }
+
+    #[test]
+    fn spinner_interval_is_80ms() {
+        assert_eq!(SPINNER_INTERVAL, Duration::from_millis(80));
+    }
+
+    // TEST-015: LogEntry fields used in table
+
+    #[test]
+    fn log_entry_duration_format() {
+        let entry = LogEntry {
+            time: "2026-02-18 12:34:56".to_string(),
+            text: "test".to_string(),
+            duration_s: 3.45,
+            words: 1,
+        };
+        let formatted = format!("{}s", entry.duration_s);
+        assert_eq!(formatted, "3.45s");
+    }
+
+    // TEST-015: print_bye and print_hint don't panic
+
+    #[test]
+    fn print_bye_no_panic() {
+        let theme = config::theme("ocean");
+        print_bye(&theme);
+    }
+
+    #[test]
+    fn print_hint_no_panic() {
+        let theme = config::theme("ocean");
+        print_hint(&theme);
+    }
+
+    // TEST-015: print_stats no panic with valid data
+
+    #[test]
+    fn print_stats_no_panic_with_data() {
+        let theme = config::theme("ocean");
+        let stats = Stats {
+            total_words: 100,
+            avg_wpm: 120.0,
+            blurt_count: 5,
+            vocab_count: 3,
+        };
+        print_stats(&theme, &stats);
+    }
+
+    // TEST-015: empty log table prints message
+
+    #[test]
+    fn print_log_table_empty_no_panic() {
+        let theme = config::theme("ocean");
+        print_log_table(&theme, &[]);
+    }
+
+    // TEST-015: vocab table prints entries
+
+    #[test]
+    fn print_vocab_table_no_panic() {
+        let theme = config::theme("ocean");
+        let words = vec!["hello".to_string(), "world".to_string()];
+        print_vocab_table(&theme, &words);
+    }
+
+    #[test]
+    fn print_vocab_table_empty_no_panic() {
+        let theme = config::theme("ocean");
+        print_vocab_table(&theme, &[]);
+    }
 }

@@ -96,4 +96,34 @@ mod tests {
     fn play_off_does_not_panic() {
         play_off();
     }
+
+    // TEST-013: Embedded sounds have reasonable size
+
+    #[test]
+    fn on_mp3_has_reasonable_size() {
+        // MP3 files are typically at least a few KB
+        assert!(ON_MP3.len() > 100, "on.mp3 should be more than 100 bytes");
+    }
+
+    #[test]
+    fn off_mp3_has_reasonable_size() {
+        assert!(OFF_MP3.len() > 100, "off.mp3 should be more than 100 bytes");
+    }
+
+    // TEST-013: Idempotent temp file writing
+
+    #[test]
+    fn play_embedded_idempotent() {
+        let temp_dir = std::env::temp_dir().join("blurt-sounds");
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        // Write twice — should not fail
+        play_embedded(ON_MP3, "test_idempotent.mp3");
+        play_embedded(ON_MP3, "test_idempotent.mp3");
+
+        let path = temp_dir.join("test_idempotent.mp3");
+        assert!(path.exists());
+
+        let _ = std::fs::remove_file(&path);
+    }
 }

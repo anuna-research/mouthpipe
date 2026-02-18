@@ -254,4 +254,118 @@ mod tests {
 
         cleanup_temp("whitespace_only");
     }
+
+    // TEST-NFR-005-C: Vocab.txt Python/Rust compatibility
+
+    #[test]
+    fn python_compatible_vocab_format_nonempty() {
+        // Python writes: "hello\nworld\n" (trailing newline)
+        let path = setup_temp("python_compat");
+        fs::write(&path, "hello\nworld\n").unwrap();
+
+        let words = load_vocab(&path);
+        assert_eq!(words, vec!["hello", "world"]);
+
+        cleanup_temp("python_compat");
+    }
+
+    #[test]
+    fn python_compatible_vocab_format_empty() {
+        // Python writes zero bytes for empty list
+        let path = setup_temp("python_compat_empty");
+        fs::write(&path, "").unwrap();
+
+        let words = load_vocab(&path);
+        assert!(words.is_empty());
+
+        cleanup_temp("python_compat_empty");
+    }
+
+    #[test]
+    fn rust_writes_python_compatible_format() {
+        let path = setup_temp("rust_compat");
+        let words = vec!["Kubernetes".to_string(), "MLX Whisper".to_string()];
+        save_vocab(&path, &words);
+
+        let content = fs::read_to_string(&path).unwrap();
+        // Must match Python format: words joined by \n with trailing \n
+        assert_eq!(content, "Kubernetes\nMLX Whisper\n");
+
+        cleanup_temp("rust_compat");
+    }
+
+    #[test]
+    fn rust_empty_writes_zero_bytes() {
+        let path = setup_temp("rust_empty_compat");
+        save_vocab(&path, &[]);
+
+        let content = fs::read(&path).unwrap();
+        assert_eq!(content.len(), 0, "empty vocab must write zero bytes");
+
+        cleanup_temp("rust_empty_compat");
+    }
+
+    // TEST-016: Vocab prompt with single word
+
+    #[test]
+    fn prompt_single_word_no_comma() {
+        let path = setup_temp("prompt_single");
+        fs::write(&path, "hello\n").unwrap();
+
+        let prompt = vocab_prompt(&path);
+        assert_eq!(prompt, Some("hello".to_string()));
+
+        cleanup_temp("prompt_single");
+    }
+
+    // TEST-016: Vocab with Unicode/special characters
+
+    #[test]
+    fn vocab_unicode_round_trip() {
+        let path = setup_temp("unicode");
+        let words = vec![
+            "café".to_string(),
+            "naïve".to_string(),
+            "日本語".to_string(),
+        ];
+        save_vocab(&path, &words);
+
+        let loaded = load_vocab(&path);
+        assert_eq!(loaded, words);
+
+        cleanup_temp("unicode");
+    }
+
+    // TEST-016: Load with no trailing newline (edge case)
+
+    #[test]
+    fn load_without_trailing_newline() {
+        let path = setup_temp("no_trailing");
+        fs::write(&path, "hello\nworld").unwrap(); // no trailing \n
+
+        let words = load_vocab(&path);
+        assert_eq!(words, vec!["hello", "world"]);
+
+        cleanup_temp("no_trailing");
+    }
+
+    // TEST-INT-003: Vocab prompt integration with transcription
+
+    #[test]
+    fn vocab_prompt_for_transcription() {
+        let path = setup_temp("prompt_for_transcribe");
+        let words = vec!["Kubernetes".to_string(), "gRPC".to_string()];
+        save_vocab(&path, &words);
+
+        let prompt = vocab_prompt(&path);
+        assert_eq!(prompt, Some("Kubernetes, gRPC".to_string()));
+
+        // Verify it can be used as initial_prompt (not None, not empty)
+        let prompt_str = prompt.unwrap();
+        assert!(!prompt_str.is_empty());
+        assert!(prompt_str.contains("Kubernetes"));
+        assert!(prompt_str.contains("gRPC"));
+
+        cleanup_temp("prompt_for_transcribe");
+    }
 }

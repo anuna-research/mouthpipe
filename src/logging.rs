@@ -368,4 +368,157 @@ mod tests {
         assert!(json.get("duration_s").unwrap().is_f64());
         assert!(json.get("words").unwrap().is_u64());
     }
+
+    // TEST-NFR-005-A: Python-generated JSONL parseable by Rust
+
+    #[test]
+    fn python_compatible_jsonl_parses() {
+        // Simulates a JSONL line written by the Python version
+        let python_json = r#"{"ts": "2026-02-18T12:34:56.789012+00:00", "text": "hello world", "audio": "/Users/x/.blurt/audio/20260218_123456.wav", "duration_s": 3.45, "words": 2}"#;
+        let entry: LogEntry = serde_json::from_str(python_json).unwrap();
+        assert_eq!(entry.ts, "2026-02-18T12:34:56.789012+00:00");
+        assert_eq!(entry.text, "hello world");
+        assert_eq!(entry.audio, "/Users/x/.blurt/audio/20260218_123456.wav");
+        assert_eq!(entry.duration_s, 3.45);
+        assert_eq!(entry.words, 2);
+    }
+
+    // TEST-NFR-005-B: Rust-generated JSONL matches Python schema
+
+    #[test]
+    fn rust_generated_jsonl_matches_python_schema() {
+        let entry = LogEntry {
+            ts: "2026-02-18T12:34:56.789012+00:00".to_string(),
+            text: "hello world".to_string(),
+            audio: "/Users/x/.blurt/audio/20260218_123456.wav".to_string(),
+            duration_s: 3.45,
+            words: 2,
+        };
+
+        let json = serde_json::to_string(&entry).unwrap();
+
+        // Verify all field names are present (not renamed by serde)
+        assert!(json.contains("\"ts\":"));
+        assert!(json.contains("\"text\":"));
+        assert!(json.contains("\"audio\":"));
+        assert!(json.contains("\"duration_s\":"));
+        assert!(json.contains("\"words\":"));
+
+        // Verify no extra fields
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let obj = parsed.as_object().unwrap();
+        assert_eq!(obj.len(), 5, "should have exactly 5 fields");
+    }
+
+    // TEST-018: JSONL multi-entry read and last-N behavior
+
+    #[test]
+    fn read_entries_preserves_order() {
+        let path = temp_jsonl("order.jsonl");
+        let mut file = std::fs::File::create(&path).unwrap();
+        for i in 0..5 {
+            writeln!(file, r#"{{"ts":"2026-02-18T12:0{}:00.000000+00:00","text":"msg{}","audio":"/a.wav","duration_s":1.0,"words":1}}"#, i, i).unwrap();
+        }
+
+        let entries = read_entries(&path);
+        assert_eq!(entries.len(), 5);
+        for i in 0..5 {
+            assert_eq!(entries[i].text, format!("msg{i}"));
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn read_entries_last_n() {
+        let path = temp_jsonl("last_n.jsonl");
+        let mut file = std::fs::File::create(&path).unwrap();
+        for i in 0..10 {
+            writeln!(file, r#"{{"ts":"2026-02-18T12:0{}:00.000000+00:00","text":"msg{}","audio":"/a.wav","duration_s":1.0,"words":1}}"#, i % 10, i).unwrap();
+        }
+
+        let entries = read_entries(&path);
+        let n = 3;
+        let start = entries.len().saturating_sub(n);
+        let last_n = &entries[start..];
+        assert_eq!(last_n.len(), 3);
+        assert_eq!(last_n[0].text, "msg7");
+        assert_eq!(last_n[1].text, "msg8");
+        assert_eq!(last_n[2].text, "msg9");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // TEST-018: Stats computation edge cases
+
+    #[test]
+    fn load_stats_single_entry() {
+        let entries = vec![LogEntry {
+            ts: "2026-02-18T12:00:00.000000+00:00".to_string(),
+            text: "one two three".to_string(),
+            audio: "/a.wav".to_string(),
+            duration_s: 1.0,
+            words: 3,
+        }];
+
+        let total_words: u64 = entries.iter().map(|e| e.words).sum();
+        let total_duration_s: f64 = entries.iter().map(|e| e.duration_s).sum();
+        let avg_wpm = total_words as f64 / (total_duration_s / 60.0);
+
+        assert_eq!(total_words, 3);
+        // 3 words / (1.0s / 60.0) = 180 wpm
+        assert!((avg_wpm - 180.0).abs() < 0.01);
+    }
+
+    // TEST-018: Duration rounding in append_entry
+
+    #[test]
+    fn duration_rounding_values() {
+        // Verify rounding formula works for various inputs
+        // Note: 1.005 rounds to 1.0 (not 1.01) due to IEEE 754 float representation
+        let cases: Vec<(f64, f64)> = vec![
+            (1.0, 1.0),
+            (1.006, 1.01), // rounds up
+            (1.004, 1.0),  // rounds down
+            (3.456, 3.46),
+            (0.0, 0.0),
+            (99.999, 100.0),
+        ];
+        for (input, expected) in cases {
+            let rounded = (input * 100.0).round() / 100.0;
+            assert_eq!(rounded, expected, "rounding {input} should give {expected}");
+        }
+    }
+
+    // TEST-018: Timestamp microsecond precision
+
+    #[test]
+    fn timestamp_has_microsecond_precision() {
+        let ts = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string();
+        // Format: 2026-02-18T12:34:56.789012+00:00
+        // The fractional part should have 6 digits
+        let dot_pos = ts.find('.').expect("should have decimal point");
+        let plus_pos = ts.find('+').expect("should have + for timezone");
+        let fractional = &ts[dot_pos + 1..plus_pos];
+        assert_eq!(
+            fractional.len(),
+            6,
+            "expected 6-digit microsecond precision, got '{fractional}'"
+        );
+    }
+
+    // TEST-018: LogEntry clone and debug
+
+    #[test]
+    fn log_entry_is_clone_and_debug() {
+        let entry = LogEntry {
+            ts: "2026-02-18T12:34:56.789012+00:00".to_string(),
+            text: "test".to_string(),
+            audio: "/a.wav".to_string(),
+            duration_s: 1.0,
+            words: 1,
+        };
+        let cloned = entry.clone();
+        assert_eq!(cloned.text, entry.text);
+        let debug = format!("{:?}", entry);
+        assert!(debug.contains("LogEntry"));
+    }
 }
