@@ -193,11 +193,13 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     let on_press = {
         let recorder = Arc::clone(&recorder);
         let spinner = Arc::clone(&spinner);
+        let ring_buf = Arc::clone(&ring_buf);
         move || {
             let recorder = Arc::clone(&recorder);
             let spinner = Arc::clone(&spinner);
+            let ring_buf = Arc::clone(&ring_buf);
             std::thread::spawn(move || {
-                start_recording(&recorder, &spinner, &theme);
+                start_recording(&recorder, &spinner, &ring_buf, &theme);
             });
         }
     };
@@ -223,9 +225,13 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         let recorder = Arc::clone(&recorder);
         let spinner = Arc::clone(&spinner);
         move || {
-            // Cancel any in-progress recording from the second tap
+            // Activate ring buffer and cancel recording under the recorder lock.
+            // This prevents start_recording (Thread B) from creating a spinner
+            // after we've cleaned up — it checks ring_buf.is_active() under the
+            // same lock.
             {
                 let mut rec = recorder.lock().unwrap();
+                ring_buf.activate();
                 if rec.is_recording() {
                     rec.stop();
                 }
@@ -238,20 +244,26 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
                 }
                 *sp = None;
             }
-            ring_buf.activate();
             ring_buf.send(RingEvent::Activate);
         }
     };
 
     let on_key = {
         let ring_buf = Arc::clone(&ring_buf);
+        let shortcut_set: std::collections::HashSet<String> =
+            shortcut_keys.iter().cloned().collect();
         move |key: &str, is_press: bool| -> bool {
             if !ring_buf.is_active() {
                 return false;
             }
             // Only handle key presses (not releases) for navigation
             if !is_press {
-                return true; // Consume releases too while ring is active
+                return true; // Consume releases while ring is active
+            }
+            // Shortcut key dismisses ring buffer (like Escape)
+            if shortcut_set.contains(key) {
+                ring_buf.send(RingEvent::Escape);
+                return true;
             }
             match key {
                 "uparrow" => {
@@ -289,11 +301,13 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
 fn start_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
     spinner: &Arc<Mutex<Option<tui::Spinner>>>,
+    ring_buf: &Arc<RingBuffer>,
     theme: &config::Theme,
 ) {
     let mut rec = recorder.lock().unwrap();
 
-    if rec.is_recording() {
+    // Bail out if ring buffer is active (double-tap in progress)
+    if rec.is_recording() || ring_buf.is_active() {
         return;
     }
 
@@ -305,7 +319,8 @@ fn start_recording(
     // Play "on" sound
     sound::play_on();
 
-    // Start "Listening..." spinner
+    // Start "Listening..." spinner (while still holding recorder lock
+    // to prevent race with on_double_tap)
     let mut sp = spinner.lock().unwrap();
     *sp = Some(tui::spinner_listening(theme));
 }
