@@ -19,6 +19,7 @@ hound = "3.5"
 crossterm = "0.29"
 dirs = "6.0"
 chrono = { version = "0.4", features = ["serde"] }
+ctrlc = "3.4"
 
 [profile.release]
 lto = true
