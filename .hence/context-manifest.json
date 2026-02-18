@@ -1,11 +1,11 @@
 {
-  "task_id": "whisper-load",
+  "task_id": "keyboard-listener",
   "token_budget": 8000,
   "tokens_used": 784,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Integrate whisper.cpp via whisper-rs. Lazy model load, background pre-warm, transcribe wrapper. See REQ-007, REQ-008, ADR-001.",
+      "content": "Global hotkey via rdev. Right Cmd hold-to-record, key normalization, Accessibility permission. See REQ-010, REQ-011, ADR-002.",
       "token_cost": 31,
       "priority": "PlanMeta"
     },
@@ -77,5 +77,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T09:53:54Z"
+  "constructed_at": "2026-02-18T10:00:05Z"
 }
