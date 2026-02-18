@@ -4,23 +4,23 @@
   "exit_code": 0,
   "diff_summary": {
     "files_changed": 3,
-    "insertions": 147,
-    "deletions": 9,
+    "insertions": 166,
+    "deletions": 7,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/main.rs",
-      "src/wav.rs"
+      "src/cli.rs",
+      "src/main.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-wav-io-changes",
-      "content": "Modified 3 files (+147, -9): .hence/context-manifest.json, src/main.rs, src/wav.rs",
+      "key": "task-cli-changes",
+      "content": "Modified 3 files (+166, -7): .hence/context-manifest.json, src/cli.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/wav-io-v1",
-  "evaluated_at": "2026-02-18T05:33:34Z"
+  "branch_name": "hence/cli-v1",
+  "evaluated_at": "2026-02-18T09:29:07Z"
 }
