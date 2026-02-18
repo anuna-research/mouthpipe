@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use crossterm::terminal;
+
 use crate::clipboard;
 use crate::config;
 use crate::logging;
@@ -70,9 +72,14 @@ pub fn run_ring_ui(rx: Receiver<RingEvent>, ring: Arc<RingBuffer>, theme: config
             continue;
         }
 
+        // Enable raw mode to suppress terminal echo during ring buffer interaction
+        // (prevents arrow keys / Escape from leaking as ^[ ^[[B etc.)
+        let _ = terminal::enable_raw_mode();
+
         // Load entries from JSONL log (newest first)
         let entries = logging::read_entries(&config::jsonl_path());
         if entries.is_empty() {
+            let _ = terminal::disable_raw_mode();
             tui::print_ring_empty(&theme);
             ring.deactivate();
             continue;
@@ -83,12 +90,15 @@ pub fn run_ring_ui(rx: Receiver<RingEvent>, ring: Arc<RingBuffer>, theme: config
         let total = texts.len();
         let mut selected: usize = 0;
 
-        // Initial render
+        // Initial render (raw mode — ring print functions use \r\n)
         render_ring(&theme, &texts, selected, total);
 
         // Inner event loop while ring is active
         loop {
-            let Ok(ev) = rx.recv() else { return };
+            let Ok(ev) = rx.recv() else {
+                let _ = terminal::disable_raw_mode();
+                return;
+            };
             match ev {
                 RingEvent::Activate => {} // Already active, ignore
                 RingEvent::Up => {
@@ -104,6 +114,7 @@ pub fn run_ring_ui(rx: Receiver<RingEvent>, ring: Arc<RingBuffer>, theme: config
                 RingEvent::Enter => {
                     // Copy selected entry to clipboard
                     tui::clear_ring(ring_line_count(&texts, selected));
+                    let _ = terminal::disable_raw_mode();
                     ring.deactivate();
                     let _ = clipboard::copy_text(&texts[selected]);
                     tui::print_ring_copied(&theme, &texts[selected]);
@@ -111,6 +122,7 @@ pub fn run_ring_ui(rx: Receiver<RingEvent>, ring: Arc<RingBuffer>, theme: config
                 }
                 RingEvent::Escape => {
                     tui::clear_ring(ring_line_count(&texts, selected));
+                    let _ = terminal::disable_raw_mode();
                     ring.deactivate();
                     tui::print_hint(&theme);
                     break;

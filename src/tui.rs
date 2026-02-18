@@ -155,17 +155,20 @@ pub fn print_hint(theme: &Theme) {
 }
 
 /// Prints the ring buffer header: "history (N of M)".
+/// Uses `\r\n` because this runs inside crossterm raw mode.
 pub fn print_ring_header(theme: &Theme, selected: usize, total: usize) {
     let label = format!(" history ({selected} of {total}) ");
     let rule_len = 40usize.saturating_sub(label.len());
-    println!(
-        "  {}{}",
+    print!(
+        "  {}{}\r\n",
         format!("──{label}").with(theme.border),
         "─".repeat(rule_len).with(theme.border),
     );
+    let _ = io::stdout().flush();
 }
 
 /// Prints the visible ring buffer entries with `>` on the selected one.
+/// Uses `\r\n` because this runs inside crossterm raw mode.
 pub fn print_ring_entries(theme: &Theme, entries: &[String], selected_in_window: usize) {
     for (i, entry) in entries.iter().enumerate() {
         let preview = if entry.len() > 70 {
@@ -174,23 +177,26 @@ pub fn print_ring_entries(theme: &Theme, entries: &[String], selected_in_window:
             entry.clone()
         };
         if i == selected_in_window {
-            println!(
-                "  {} \"{}\"",
+            print!(
+                "  {} \"{}\"\r\n",
                 ">".with(theme.accent).attribute(Attribute::Bold),
                 preview,
             );
         } else {
-            println!("    \"{}\"", preview.as_str().with(theme.dim));
+            print!("    \"{}\"\r\n", preview.as_str().with(theme.dim));
         }
     }
+    let _ = io::stdout().flush();
 }
 
 /// Prints the ring buffer navigation hint.
+/// Uses `\r\n` because this runs inside crossterm raw mode.
 pub fn print_ring_hint(theme: &Theme) {
-    println!(
-        "{}",
-        "  ↑/↓ navigate • Enter paste • Esc cancel".with(theme.dim)
+    print!(
+        "{}\r\n",
+        "  ↑/↓ navigate • Enter copy • Esc cancel".with(theme.dim)
     );
+    let _ = io::stdout().flush();
 }
 
 /// Prints confirmation after copying from the ring buffer.
