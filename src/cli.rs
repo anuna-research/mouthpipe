@@ -104,22 +104,19 @@ fn show_log(n: usize) {
     println!("show_log({n}): not yet implemented");
 }
 
-/// Placeholder: list vocab words.
+/// Lists all vocab words.
 fn show_vocab() {
-    // Will be implemented by the vocab task
-    println!("show_vocab: not yet implemented");
+    crate::vocab::show_vocab();
 }
 
-/// Placeholder: add word/phrase to vocab.
+/// Adds a word/phrase to vocab.
 fn add_vocab(phrase: &str) {
-    // Will be implemented by the vocab task
-    println!("add_vocab({phrase:?}): not yet implemented");
+    crate::vocab::add_vocab(phrase);
 }
 
-/// Placeholder: remove word/phrase from vocab.
+/// Removes a word/phrase from vocab.
 fn rm_vocab(phrase: &str) {
-    // Will be implemented by the vocab task
-    println!("rm_vocab({phrase:?}): not yet implemented");
+    crate::vocab::rm_vocab(phrase);
 }
 
 #[cfg(test)]

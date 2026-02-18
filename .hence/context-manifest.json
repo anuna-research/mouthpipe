@@ -1,13 +1,19 @@
 {
-  "task_id": "config",
+  "task_id": "vocab",
   "token_budget": 8000,
-  "tokens_used": 684,
+  "tokens_used": 704,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Port config constants and ~/.blurt directory management. See REQ-001 through REQ-003 in SPEC-001.",
-      "token_cost": 24,
+      "content": "Vocab management: load/save ~/.blurt/vocab.txt, build initial_prompt for whisper. See REQ-016.",
+      "token_cost": 23,
       "priority": "PlanMeta"
+    },
+    {
+      "source": "memory/episodic/task-config-changes",
+      "content": "Modified 3 files (+254, -5): .hence/context-manifest.json, src/config.rs, src/main.rs",
+      "token_cost": 21,
+      "priority": "AgentMemory"
     },
     {
       "source": "memory/episodic/task-cli-changes",
@@ -53,5 +59,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T09:32:19Z"
+  "constructed_at": "2026-02-18T09:34:50Z"
 }

@@ -3,24 +3,26 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 3,
-    "insertions": 254,
-    "deletions": 5,
+    "files_changed": 5,
+    "insertions": 389,
+    "deletions": 32,
     "file_list": [
       ".hence/context-manifest.json",
+      "src/cli.rs",
       "src/config.rs",
-      "src/main.rs"
+      "src/main.rs",
+      "src/vocab.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-config-changes",
-      "content": "Modified 3 files (+254, -5): .hence/context-manifest.json, src/config.rs, src/main.rs",
+      "key": "task-vocab-changes",
+      "content": "Modified 5 files (+389, -32): .hence/context-manifest.json, src/cli.rs, src/config.rs, src/main.rs, src/vocab.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/config-v1",
-  "evaluated_at": "2026-02-18T09:34:44Z"
+  "branch_name": "hence/vocab-v1",
+  "evaluated_at": "2026-02-18T09:38:11Z"
 }

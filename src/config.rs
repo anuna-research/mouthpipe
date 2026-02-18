@@ -66,20 +66,60 @@ pub struct Theme {
 
 /// Ocean theme — default.
 pub const OCEAN: Theme = Theme {
-    accent: Color::Rgb { r: 30, g: 144, b: 255 }, // dodger_blue2
-    rec: Color::Rgb { r: 255, g: 175, b: 0 },     // orange1
-    ok: Color::Rgb { r: 0, g: 205, b: 102 },      // spring_green3
-    dim: Color::Rgb { r: 148, g: 148, b: 148 },   // grey58
-    border: Color::Rgb { r: 30, g: 144, b: 255 }, // dodger_blue2
+    accent: Color::Rgb {
+        r: 30,
+        g: 144,
+        b: 255,
+    }, // dodger_blue2
+    rec: Color::Rgb {
+        r: 255,
+        g: 175,
+        b: 0,
+    }, // orange1
+    ok: Color::Rgb {
+        r: 0,
+        g: 205,
+        b: 102,
+    }, // spring_green3
+    dim: Color::Rgb {
+        r: 148,
+        g: 148,
+        b: 148,
+    }, // grey58
+    border: Color::Rgb {
+        r: 30,
+        g: 144,
+        b: 255,
+    }, // dodger_blue2
 };
 
 /// Vapor theme — alternative.
 pub const VAPOR: Theme = Theme {
-    accent: Color::Rgb { r: 175, g: 135, b: 255 }, // medium_purple1
-    rec: Color::Rgb { r: 255, g: 105, b: 180 },    // hot_pink
-    ok: Color::Rgb { r: 218, g: 112, b: 214 },     // orchid1
-    dim: Color::Rgb { r: 128, g: 128, b: 128 },    // grey50
-    border: Color::Rgb { r: 175, g: 135, b: 255 }, // medium_purple1
+    accent: Color::Rgb {
+        r: 175,
+        g: 135,
+        b: 255,
+    }, // medium_purple1
+    rec: Color::Rgb {
+        r: 255,
+        g: 105,
+        b: 180,
+    }, // hot_pink
+    ok: Color::Rgb {
+        r: 218,
+        g: 112,
+        b: 214,
+    }, // orchid1
+    dim: Color::Rgb {
+        r: 128,
+        g: 128,
+        b: 128,
+    }, // grey50
+    border: Color::Rgb {
+        r: 175,
+        g: 135,
+        b: 255,
+    }, // medium_purple1
 };
 
 /// Returns the theme for the given name. Defaults to ocean.
@@ -192,22 +232,50 @@ mod tests {
 
     #[test]
     fn ocean_accent_is_dodger_blue2() {
-        assert_eq!(OCEAN.accent, Color::Rgb { r: 30, g: 144, b: 255 });
+        assert_eq!(
+            OCEAN.accent,
+            Color::Rgb {
+                r: 30,
+                g: 144,
+                b: 255
+            }
+        );
     }
 
     #[test]
     fn ocean_rec_is_orange1() {
-        assert_eq!(OCEAN.rec, Color::Rgb { r: 255, g: 175, b: 0 });
+        assert_eq!(
+            OCEAN.rec,
+            Color::Rgb {
+                r: 255,
+                g: 175,
+                b: 0
+            }
+        );
     }
 
     #[test]
     fn ocean_ok_is_spring_green3() {
-        assert_eq!(OCEAN.ok, Color::Rgb { r: 0, g: 205, b: 102 });
+        assert_eq!(
+            OCEAN.ok,
+            Color::Rgb {
+                r: 0,
+                g: 205,
+                b: 102
+            }
+        );
     }
 
     #[test]
     fn ocean_dim_is_grey58() {
-        assert_eq!(OCEAN.dim, Color::Rgb { r: 148, g: 148, b: 148 });
+        assert_eq!(
+            OCEAN.dim,
+            Color::Rgb {
+                r: 148,
+                g: 148,
+                b: 148
+            }
+        );
     }
 
     #[test]
@@ -217,22 +285,50 @@ mod tests {
 
     #[test]
     fn vapor_accent_is_medium_purple1() {
-        assert_eq!(VAPOR.accent, Color::Rgb { r: 175, g: 135, b: 255 });
+        assert_eq!(
+            VAPOR.accent,
+            Color::Rgb {
+                r: 175,
+                g: 135,
+                b: 255
+            }
+        );
     }
 
     #[test]
     fn vapor_rec_is_hot_pink() {
-        assert_eq!(VAPOR.rec, Color::Rgb { r: 255, g: 105, b: 180 });
+        assert_eq!(
+            VAPOR.rec,
+            Color::Rgb {
+                r: 255,
+                g: 105,
+                b: 180
+            }
+        );
     }
 
     #[test]
     fn vapor_ok_is_orchid1() {
-        assert_eq!(VAPOR.ok, Color::Rgb { r: 218, g: 112, b: 214 });
+        assert_eq!(
+            VAPOR.ok,
+            Color::Rgb {
+                r: 218,
+                g: 112,
+                b: 214
+            }
+        );
     }
 
     #[test]
     fn vapor_dim_is_grey50() {
-        assert_eq!(VAPOR.dim, Color::Rgb { r: 128, g: 128, b: 128 });
+        assert_eq!(
+            VAPOR.dim,
+            Color::Rgb {
+                r: 128,
+                g: 128,
+                b: 128
+            }
+        );
     }
 
     #[test]

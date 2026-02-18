@@ -2,6 +2,7 @@ mod cli;
 mod clipboard;
 mod config;
 mod sound;
+mod vocab;
 mod wav;
 
 fn main() {
