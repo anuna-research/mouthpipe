@@ -2,6 +2,7 @@ mod audio;
 mod cli;
 mod clipboard;
 mod config;
+mod keyboard;
 mod logging;
 mod sound;
 mod tui;
