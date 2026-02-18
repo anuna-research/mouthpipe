@@ -1,0 +1,308 @@
+use std::sync::{Arc, Mutex};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Stream, StreamConfig};
+
+use crate::config::{CHANNELS, SAMPLE_RATE};
+
+// REQ-004, REQ-005: Audio Capture
+
+/// Thread-safe audio sample buffer.
+pub type AudioBuffer = Arc<Mutex<Vec<f32>>>;
+
+/// Audio recorder that captures 16kHz mono f32 samples via cpal.
+///
+/// Uses an `Arc<Mutex<bool>>` recording flag to prevent duplicate starts
+/// and a shared `AudioBuffer` to accumulate samples from the input stream.
+pub struct AudioRecorder {
+    recording: Arc<Mutex<bool>>,
+    buffer: AudioBuffer,
+    stream: Option<Stream>,
+}
+
+impl AudioRecorder {
+    /// Creates a new `AudioRecorder` with an empty buffer and recording = false.
+    pub fn new() -> Self {
+        Self {
+            recording: Arc::new(Mutex::new(false)),
+            buffer: Arc::new(Mutex::new(Vec::new())),
+            stream: None,
+        }
+    }
+
+    /// Returns whether recording is currently active.
+    pub fn is_recording(&self) -> bool {
+        *self.recording.lock().unwrap()
+    }
+
+    /// Starts recording from the default audio input device.
+    ///
+    /// Opens a 16kHz mono f32 input stream and begins accumulating samples
+    /// into the shared buffer. If already recording, returns immediately.
+    ///
+    /// Returns an error if no input device is available or the stream
+    /// cannot be opened with the required configuration.
+    pub fn start(&mut self) -> Result<(), String> {
+        // Prevent duplicate starts
+        {
+            let mut recording = self.recording.lock().unwrap();
+            if *recording {
+                return Ok(());
+            }
+            *recording = true;
+        }
+
+        // Clear the buffer
+        {
+            let mut buf = self.buffer.lock().unwrap();
+            buf.clear();
+        }
+
+        // Open the default input device
+        let host = cpal::default_host();
+        let device = host
+            .default_input_device()
+            .ok_or_else(|| "no audio input device available".to_string())?;
+
+        // Configure 16kHz mono f32
+        let config = StreamConfig {
+            channels: CHANNELS,
+            sample_rate: SAMPLE_RATE,
+            buffer_size: cpal::BufferSize::Default,
+        };
+
+        // Build the input stream
+        let buffer = Arc::clone(&self.buffer);
+        let stream = device
+            .build_input_stream(
+                &config,
+                move |data: &[f32], _info: &cpal::InputCallbackInfo| {
+                    let mut buf = buffer.lock().unwrap();
+                    buf.extend_from_slice(data);
+                },
+                move |err| {
+                    eprintln!("Audio: {err}");
+                },
+                None,
+            )
+            .map_err(|e| format!("failed to build audio input stream: {e}"))?;
+
+        stream
+            .play()
+            .map_err(|e| format!("failed to start audio stream: {e}"))?;
+
+        self.stream = Some(stream);
+        Ok(())
+    }
+
+    /// Stops recording and returns the captured audio samples.
+    ///
+    /// Stops and releases the audio input stream, sets recording to false,
+    /// and returns the accumulated buffer. If not recording, returns `None`.
+    pub fn stop(&mut self) -> Option<Vec<f32>> {
+        // Check and clear recording flag
+        {
+            let mut recording = self.recording.lock().unwrap();
+            if !*recording {
+                return None;
+            }
+            *recording = false;
+        }
+
+        // Stop and drop the stream
+        if let Some(stream) = self.stream.take() {
+            let _ = stream.pause();
+            drop(stream);
+        }
+
+        // Drain the buffer
+        let mut buf = self.buffer.lock().unwrap();
+        if buf.is_empty() {
+            return None;
+        }
+        Some(std::mem::take(&mut *buf))
+    }
+}
+
+/// Computes the duration in seconds from a sample count, rounded to 2 decimal places.
+pub fn duration_secs(sample_count: usize) -> f64 {
+    let raw = sample_count as f64 / SAMPLE_RATE as f64;
+    (raw * 100.0).round() / 100.0
+}
+
+/// Computes the RMS (root mean square) energy of an audio buffer.
+pub fn rms_energy(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum_sq: f64 = samples.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    (sum_sq / samples.len() as f64).sqrt() as f32
+}
+
+/// Minimum recording duration in seconds.
+pub const MIN_DURATION_SECS: f64 = 0.5;
+
+/// RMS threshold below which audio is considered silence.
+pub const SILENCE_RMS_THRESHOLD: f32 = 0.003;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST-004: AudioRecorder state management
+
+    #[test]
+    fn new_recorder_is_not_recording() {
+        let rec = AudioRecorder::new();
+        assert!(!rec.is_recording());
+    }
+
+    #[test]
+    fn stop_when_not_recording_returns_none() {
+        let mut rec = AudioRecorder::new();
+        assert!(rec.stop().is_none());
+    }
+
+    #[test]
+    fn buffer_starts_empty() {
+        let rec = AudioRecorder::new();
+        let buf = rec.buffer.lock().unwrap();
+        assert!(buf.is_empty());
+    }
+
+    // TEST-004: Duration calculation
+
+    #[test]
+    fn duration_one_second() {
+        assert_eq!(duration_secs(16000), 1.0);
+    }
+
+    #[test]
+    fn duration_half_second() {
+        assert_eq!(duration_secs(8000), 0.5);
+    }
+
+    #[test]
+    fn duration_zero() {
+        assert_eq!(duration_secs(0), 0.0);
+    }
+
+    #[test]
+    fn duration_rounds_to_two_decimals() {
+        // 16001 samples / 16000 = 1.0000625 → rounds to 1.0
+        assert_eq!(duration_secs(16001), 1.0);
+        // 16160 samples / 16000 = 1.01 → exactly 1.01
+        assert_eq!(duration_secs(16160), 1.01);
+        // 24567 samples / 16000 = 1.535... → rounds to 1.54
+        assert_eq!(duration_secs(24567), 1.54);
+    }
+
+    // TEST-005: RMS energy calculation
+
+    #[test]
+    fn rms_of_empty_is_zero() {
+        assert_eq!(rms_energy(&[]), 0.0);
+    }
+
+    #[test]
+    fn rms_of_silence_is_zero() {
+        assert_eq!(rms_energy(&[0.0; 1000]), 0.0);
+    }
+
+    #[test]
+    fn rms_of_ones_is_one() {
+        let samples = vec![1.0_f32; 100];
+        let rms = rms_energy(&samples);
+        assert!((rms - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rms_of_known_signal() {
+        // A signal of all 0.5 should have RMS = 0.5
+        let samples = vec![0.5_f32; 1000];
+        let rms = rms_energy(&samples);
+        assert!((rms - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rms_below_silence_threshold() {
+        // Very quiet signal
+        let samples = vec![0.001_f32; 1000];
+        let rms = rms_energy(&samples);
+        assert!(rms < SILENCE_RMS_THRESHOLD);
+    }
+
+    #[test]
+    fn rms_above_silence_threshold() {
+        // Normal speech level
+        let samples = vec![0.1_f32; 1000];
+        let rms = rms_energy(&samples);
+        assert!(rms > SILENCE_RMS_THRESHOLD);
+    }
+
+    // TEST-004/005: Constants
+
+    #[test]
+    fn min_duration_is_half_second() {
+        assert_eq!(MIN_DURATION_SECS, 0.5);
+    }
+
+    #[test]
+    fn silence_threshold_is_0_003() {
+        assert_eq!(SILENCE_RMS_THRESHOLD, 0.003);
+    }
+
+    // TEST-004: Thread-safe buffer simulation
+
+    #[test]
+    fn buffer_accumulates_samples() {
+        let buffer: AudioBuffer = Arc::new(Mutex::new(Vec::new()));
+
+        // Simulate audio callback writing samples
+        {
+            let mut buf = buffer.lock().unwrap();
+            buf.extend_from_slice(&[0.1, 0.2, 0.3]);
+        }
+        {
+            let mut buf = buffer.lock().unwrap();
+            buf.extend_from_slice(&[0.4, 0.5]);
+        }
+
+        let buf = buffer.lock().unwrap();
+        assert_eq!(buf.len(), 5);
+        assert_eq!(&*buf, &[0.1, 0.2, 0.3, 0.4, 0.5]);
+    }
+
+    #[test]
+    fn buffer_drain_clears() {
+        let buffer: AudioBuffer = Arc::new(Mutex::new(vec![0.1, 0.2, 0.3]));
+        let drained = {
+            let mut buf = buffer.lock().unwrap();
+            std::mem::take(&mut *buf)
+        };
+        assert_eq!(drained, vec![0.1, 0.2, 0.3]);
+
+        let buf = buffer.lock().unwrap();
+        assert!(buf.is_empty());
+    }
+
+    // TEST-004: Recording flag prevents duplicate starts
+
+    #[test]
+    fn recording_flag_prevents_duplicate() {
+        let flag = Arc::new(Mutex::new(false));
+
+        // First start sets flag
+        {
+            let mut recording = flag.lock().unwrap();
+            assert!(!*recording);
+            *recording = true;
+        }
+
+        // Second start sees flag is true
+        {
+            let recording = flag.lock().unwrap();
+            assert!(*recording);
+        }
+    }
+}
