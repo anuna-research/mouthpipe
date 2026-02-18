@@ -1,15 +1,33 @@
 {
   "task_id": "spec",
   "token_budget": 8000,
-  "tokens_used": 28,
+  "tokens_used": 99,
   "elements_selected": [
     {
       "source": "plan-meta/description",
       "content": "Write USDD specification (docs/SPEC-001.md) with REQ, NFR, ADR, CON, TEST identifiers covering all Python features",
       "token_cost": 28,
       "priority": "PlanMeta"
+    },
+    {
+      "source": "memory/episodic/task-spec-changes",
+      "content": "Modified 1 files (+356, -99): docs/SPEC-001.md",
+      "token_cost": 11,
+      "priority": "AgentMemory"
+    },
+    {
+      "source": "memory/episodic/task-project-setup-changes",
+      "content": "Modified 7 files (+1867, -4): .github/workflows/ci.yml, .gitignore, .hence/context-manifest.json, CLAUDE.md, Cargo.lock and 2 more",
+      "token_cost": 32,
+      "priority": "AgentMemory"
+    },
+    {
+      "source": "memory/episodic/task-sound-playback-changes",
+      "content": "Modified 5 files (+118, -5): .hence/context-manifest.json, sounds/off.mp3, sounds/on.mp3, src/main.rs, src/sound.rs",
+      "token_cost": 28,
+      "priority": "AgentMemory"
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T04:19:16Z"
+  "constructed_at": "2026-02-18T04:54:30Z"
 }
