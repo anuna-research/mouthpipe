@@ -4,23 +4,23 @@
   "exit_code": 0,
   "diff_summary": {
     "files_changed": 3,
-    "insertions": 100,
+    "insertions": 254,
     "deletions": 5,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/clipboard.rs",
+      "src/config.rs",
       "src/main.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-clipboard-paste-changes",
-      "content": "Modified 3 files (+100, -5): .hence/context-manifest.json, src/clipboard.rs, src/main.rs",
+      "key": "task-config-changes",
+      "content": "Modified 3 files (+254, -5): .hence/context-manifest.json, src/config.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/clipboard-paste-v1",
-  "evaluated_at": "2026-02-18T09:32:14Z"
+  "branch_name": "hence/config-v1",
+  "evaluated_at": "2026-02-18T09:34:44Z"
 }
