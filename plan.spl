@@ -337,3 +337,172 @@
 (claims agent:claude
   :at "2026-02-18T09:21:37Z"
   (given completed-wav-io))
+
+(claims agent:claude
+  :at "2026-02-18T09:25:23Z"
+  (given claim-v1-cli-by-claude)
+  (normally r-cl-state-v1-cli-by-claude claim-v1-cli-by-claude state-claimed-v1-cli-by-claude)
+  (normally r-cl-chain-v1-cli-by-claude state-claimed-v1-cli-by-claude claimed-cli)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:29:07Z"
+  (given completed-cli)
+  (given spawn-result-v1-cli-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:29:12Z"
+  (given claim-v1-clipboard-paste-by-claude)
+  (normally r-cl-state-v1-clipboard-paste-by-claude claim-v1-clipboard-paste-by-claude state-claimed-v1-clipboard-paste-by-claude)
+  (normally r-cl-chain-v1-clipboard-paste-by-claude state-claimed-v1-clipboard-paste-by-claude claimed-clipboard-paste)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:32:14Z"
+  (given completed-clipboard-paste)
+  (given spawn-result-v1-clipboard-paste-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:32:19Z"
+  (given claim-v1-config-by-claude)
+  (normally r-cl-state-v1-config-by-claude claim-v1-config-by-claude state-claimed-v1-config-by-claude)
+  (normally r-cl-chain-v1-config-by-claude state-claimed-v1-config-by-claude claimed-config)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:34:44Z"
+  (given completed-config)
+  (given spawn-result-v1-config-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:34:49Z"
+  (given claim-v1-vocab-by-claude)
+  (normally r-cl-state-v1-vocab-by-claude claim-v1-vocab-by-claude state-claimed-v1-vocab-by-claude)
+  (normally r-cl-chain-v1-vocab-by-claude state-claimed-v1-vocab-by-claude claimed-vocab)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:38:11Z"
+  (given completed-vocab)
+  (given spawn-result-v1-vocab-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:38:16Z"
+  (given claim-v1-audio-capture-by-claude)
+  (normally r-cl-state-v1-audio-capture-by-claude claim-v1-audio-capture-by-claude state-claimed-v1-audio-capture-by-claude)
+  (normally r-cl-chain-v1-audio-capture-by-claude state-claimed-v1-audio-capture-by-claude claimed-audio-capture)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:42:47Z"
+  (given completed-audio-capture)
+  (given spawn-result-v1-audio-capture-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:42:52Z"
+  (given claim-v1-tui-by-claude)
+  (normally r-cl-state-v1-tui-by-claude claim-v1-tui-by-claude state-claimed-v1-tui-by-claude)
+  (normally r-cl-chain-v1-tui-by-claude state-claimed-v1-tui-by-claude claimed-tui)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:49:17Z"
+  (given completed-tui)
+  (given spawn-result-v1-tui-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:49:22Z"
+  (given claim-v1-jsonl-logging-by-claude)
+  (normally r-cl-state-v1-jsonl-logging-by-claude claim-v1-jsonl-logging-by-claude state-claimed-v1-jsonl-logging-by-claude)
+  (normally r-cl-chain-v1-jsonl-logging-by-claude state-claimed-v1-jsonl-logging-by-claude claimed-jsonl-logging)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:53:49Z"
+  (given completed-jsonl-logging)
+  (given spawn-result-v1-jsonl-logging-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:53:54Z"
+  (given claim-v1-whisper-load-by-claude)
+  (normally r-cl-state-v1-whisper-load-by-claude claim-v1-whisper-load-by-claude state-claimed-v1-whisper-load-by-claude)
+  (normally r-cl-chain-v1-whisper-load-by-claude state-claimed-v1-whisper-load-by-claude claimed-whisper-load)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:00:00Z"
+  (given completed-whisper-load)
+  (given spawn-result-v1-whisper-load-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:00:05Z"
+  (given claim-v1-keyboard-listener-by-claude)
+  (normally r-cl-state-v1-keyboard-listener-by-claude claim-v1-keyboard-listener-by-claude state-claimed-v1-keyboard-listener-by-claude)
+  (normally r-cl-chain-v1-keyboard-listener-by-claude state-claimed-v1-keyboard-listener-by-claude claimed-keyboard-listener)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:05:13Z"
+  (given completed-keyboard-listener)
+  (given spawn-result-v1-keyboard-listener-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:05:18Z"
+  (given claim-v1-hallucination-detect-by-claude)
+  (normally r-cl-state-v1-hallucination-detect-by-claude claim-v1-hallucination-detect-by-claude state-claimed-v1-hallucination-detect-by-claude)
+  (normally r-cl-chain-v1-hallucination-detect-by-claude state-claimed-v1-hallucination-detect-by-claude claimed-hallucination-detect)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:08:14Z"
+  (given completed-hallucination-detect)
+  (given spawn-result-v1-hallucination-detect-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:08:19Z"
+  (given claim-v1-tests-by-claude)
+  (normally r-cl-state-v1-tests-by-claude claim-v1-tests-by-claude state-claimed-v1-tests-by-claude)
+  (normally r-cl-chain-v1-tests-by-claude state-claimed-v1-tests-by-claude claimed-tests)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:16:33Z"
+  (given completed-tests)
+  (given spawn-result-v1-tests-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:16:38Z"
+  (given claim-v1-main-loop-by-claude)
+  (normally r-cl-state-v1-main-loop-by-claude claim-v1-main-loop-by-claude state-claimed-v1-main-loop-by-claude)
+  (normally r-cl-chain-v1-main-loop-by-claude state-claimed-v1-main-loop-by-claude claimed-main-loop)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:22:36Z"
+  (given completed-main-loop)
+  (given spawn-result-v1-main-loop-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:22:41Z"
+  (given claim-v1-packaging-by-claude)
+  (normally r-cl-state-v1-packaging-by-claude claim-v1-packaging-by-claude state-claimed-v1-packaging-by-claude)
+  (normally r-cl-chain-v1-packaging-by-claude state-claimed-v1-packaging-by-claude claimed-packaging)
+)
+
+(claims agent:claude
+  :at "2026-02-18T10:25:51Z"
+  (given completed-packaging)
+  (given spawn-result-v1-packaging-by-claude)
+)

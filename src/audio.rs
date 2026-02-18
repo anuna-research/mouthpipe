@@ -10,14 +10,17 @@ use crate::config::{CHANNELS, SAMPLE_RATE};
 /// Thread-safe audio sample buffer.
 pub type AudioBuffer = Arc<Mutex<Vec<f32>>>;
 
-/// Audio recorder that captures 16kHz mono f32 samples via cpal.
+/// Audio recorder that captures audio via cpal and converts to 16kHz mono f32.
 ///
 /// Uses an `Arc<Mutex<bool>>` recording flag to prevent duplicate starts
-/// and a shared `AudioBuffer` to accumulate samples from the input stream.
+/// and a shared `AudioBuffer` to accumulate raw samples from the input stream.
+/// On stop, converts from the device's native format to 16kHz mono.
 pub struct AudioRecorder {
     recording: Arc<Mutex<bool>>,
     buffer: AudioBuffer,
     stream: Option<Stream>,
+    native_rate: u32,
+    native_channels: u16,
 }
 
 impl AudioRecorder {
@@ -27,6 +30,8 @@ impl AudioRecorder {
             recording: Arc::new(Mutex::new(false)),
             buffer: Arc::new(Mutex::new(Vec::new())),
             stream: None,
+            native_rate: SAMPLE_RATE,
+            native_channels: CHANNELS,
         }
     }
 
@@ -64,14 +69,23 @@ impl AudioRecorder {
             .default_input_device()
             .ok_or_else(|| "no audio input device available".to_string())?;
 
-        // Configure 16kHz mono f32
+        // Use the device's default config (e.g. 48kHz stereo for USB mics)
+        let supported = device
+            .default_input_config()
+            .map_err(|e| format!("failed to get default input config: {e}"))?;
+
+        let native_rate = supported.sample_rate();
+        let native_channels = supported.channels();
+        self.native_rate = native_rate;
+        self.native_channels = native_channels;
+
         let config = StreamConfig {
-            channels: CHANNELS,
-            sample_rate: SAMPLE_RATE,
+            channels: native_channels,
+            sample_rate: supported.sample_rate(),
             buffer_size: cpal::BufferSize::Default,
         };
 
-        // Build the input stream
+        // Build the input stream — accumulates raw samples at native format
         let buffer = Arc::clone(&self.buffer);
         let stream = device
             .build_input_stream(
@@ -115,13 +129,58 @@ impl AudioRecorder {
             drop(stream);
         }
 
-        // Drain the buffer
-        let mut buf = self.buffer.lock().unwrap();
-        if buf.is_empty() {
-            return None;
-        }
-        Some(std::mem::take(&mut *buf))
+        // Drain the buffer and convert to 16kHz mono
+        let raw = {
+            let mut buf = self.buffer.lock().unwrap();
+            if buf.is_empty() {
+                return None;
+            }
+            std::mem::take(&mut *buf)
+        };
+
+        Some(to_16khz_mono(&raw, self.native_rate, self.native_channels))
     }
+}
+
+/// Converts raw interleaved audio to 16kHz mono f32.
+///
+/// 1. Downmix to mono by averaging channels per frame.
+/// 2. Resample to 16kHz using linear interpolation.
+fn to_16khz_mono(raw: &[f32], native_rate: u32, native_channels: u16) -> Vec<f32> {
+    // Step 1: downmix to mono
+    let mono: Vec<f32> = if native_channels == 1 {
+        raw.to_vec()
+    } else {
+        let ch = native_channels as usize;
+        raw.chunks(ch)
+            .map(|frame| frame.iter().sum::<f32>() / ch as f32)
+            .collect()
+    };
+
+    // Step 2: resample to 16kHz
+    if native_rate == SAMPLE_RATE {
+        return mono;
+    }
+
+    let ratio = native_rate as f64 / SAMPLE_RATE as f64;
+    let output_len = (mono.len() as f64 / ratio) as usize;
+    let mut resampled = Vec::with_capacity(output_len);
+
+    for i in 0..output_len {
+        let src_pos = i as f64 * ratio;
+        let src_idx = src_pos as usize;
+        let frac = (src_pos - src_idx as f64) as f32;
+        let sample = if src_idx + 1 < mono.len() {
+            mono[src_idx] * (1.0 - frac) + mono[src_idx + 1] * frac
+        } else if src_idx < mono.len() {
+            mono[src_idx]
+        } else {
+            0.0
+        };
+        resampled.push(sample);
+    }
+
+    resampled
 }
 
 /// Computes the duration in seconds from a sample count, rounded to 2 decimal places.

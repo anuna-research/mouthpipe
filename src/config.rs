@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crossterm::style::Color;
 
@@ -50,6 +50,46 @@ pub fn models_dir() -> PathBuf {
 /// Returns the model file path: `~/.blurt/models/ggml-large-v3-turbo.bin`.
 pub fn model_path() -> PathBuf {
     models_dir().join(MODEL_FILENAME)
+}
+
+/// Returns the shortcut file path: `~/.blurt/shortcut.txt`.
+pub fn shortcut_path() -> PathBuf {
+    blurt_dir().join("shortcut.txt")
+}
+
+/// Loads the saved shortcut keys from a file. Returns `None` if missing or empty.
+pub fn load_shortcut(path: &Path) -> Option<Vec<String>> {
+    let content = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => panic!("failed to read shortcut file: {e}"),
+    };
+    let keys: Vec<String> = content
+        .trim()
+        .split('+')
+        .map(|k| k.trim().to_lowercase())
+        .filter(|k| !k.is_empty())
+        .collect();
+    if keys.is_empty() { None } else { Some(keys) }
+}
+
+/// Saves the shortcut keys to a file, joined by `+`.
+pub fn save_shortcut(path: &Path, keys: &[String]) {
+    let content = keys.join("+");
+    std::fs::write(path, format!("{content}\n")).expect("failed to write shortcut file");
+}
+
+/// Resolves the active shortcut: `--key` flag > saved file > default `cmd_r`.
+pub fn resolve_shortcut(flag_value: Option<&str>) -> Vec<String> {
+    if let Some(val) = flag_value {
+        let keys: Vec<String> = val.split('+').map(|k| k.trim().to_lowercase()).collect();
+        save_shortcut(&shortcut_path(), &keys);
+        return keys;
+    }
+    if let Some(keys) = load_shortcut(&shortcut_path()) {
+        return keys;
+    }
+    vec!["cmd_r".to_string()]
 }
 
 // REQ-002: Directory Management
@@ -422,5 +462,68 @@ mod tests {
     #[test]
     fn themes_have_different_ok_colors() {
         assert_ne!(OCEAN.ok, VAPOR.ok);
+    }
+
+    // TEST: Shortcut persistence
+
+    #[test]
+    fn shortcut_path_ends_with_shortcut_txt() {
+        let path = shortcut_path();
+        assert!(path.ends_with("shortcut.txt"));
+        assert!(path.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn load_shortcut_missing_file() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_missing.txt");
+        let _ = std::fs::remove_file(&tmp);
+        assert!(load_shortcut(&tmp).is_none());
+    }
+
+    #[test]
+    fn load_shortcut_empty_file() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_empty.txt");
+        std::fs::write(&tmp, "").unwrap();
+        assert!(load_shortcut(&tmp).is_none());
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn load_shortcut_single_key() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_single.txt");
+        std::fs::write(&tmp, "ctrl\n").unwrap();
+        assert_eq!(load_shortcut(&tmp), Some(vec!["ctrl".to_string()]));
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn load_shortcut_chord() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_chord.txt");
+        std::fs::write(&tmp, "cmd+shift\n").unwrap();
+        assert_eq!(
+            load_shortcut(&tmp),
+            Some(vec!["cmd".to_string(), "shift".to_string()])
+        );
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn load_shortcut_case_insensitive() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_case.txt");
+        std::fs::write(&tmp, "CMD+Shift\n").unwrap();
+        assert_eq!(
+            load_shortcut(&tmp),
+            Some(vec!["cmd".to_string(), "shift".to_string()])
+        );
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_load_roundtrip() {
+        let tmp = std::env::temp_dir().join("blurt_test_shortcut_roundtrip.txt");
+        let keys = vec!["cmd".to_string(), "shift".to_string()];
+        save_shortcut(&tmp, &keys);
+        assert_eq!(load_shortcut(&tmp), Some(keys));
+        let _ = std::fs::remove_file(&tmp);
     }
 }
