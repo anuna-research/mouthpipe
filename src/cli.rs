@@ -298,7 +298,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
 }
 
 /// Delay before showing sound/spinner, so short taps during double-tap are silent.
-const PRESS_CONFIRM_MS: u64 = 300;
+const PRESS_CONFIRM_MS: u64 = 600;
 
 /// REQ-004: Start recording — called from keyboard press callback in a daemon thread.
 fn start_recording(
