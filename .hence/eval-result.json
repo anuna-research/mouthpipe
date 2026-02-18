@@ -3,24 +3,22 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 3,
-    "insertions": 264,
-    "deletions": 3,
+    "files_changed": 1,
+    "insertions": 5,
+    "deletions": 5,
     "file_list": [
-      ".hence/context-manifest.json",
-      "src/keyboard.rs",
-      "src/main.rs"
+      ".hence/context-manifest.json"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-keyboard-listener-changes",
-      "content": "Modified 3 files (+264, -3): .hence/context-manifest.json, src/keyboard.rs, src/main.rs",
+      "key": "task-hallucination-detect-changes",
+      "content": "Modified 1 files (+5, -5): .hence/context-manifest.json",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/keyboard-listener-v1",
-  "evaluated_at": "2026-02-18T10:05:13Z"
+  "branch_name": "hence/hallucination-detect-v1",
+  "evaluated_at": "2026-02-18T10:08:14Z"
 }
