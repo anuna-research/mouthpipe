@@ -1,0 +1,28 @@
+{
+  "recommended_status": "completed",
+  "confidence": 1.0,
+  "exit_code": 0,
+  "diff_summary": {
+    "files_changed": 5,
+    "insertions": 199,
+    "deletions": 5,
+    "file_list": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/release.yml",
+      ".hence/context-manifest.json",
+      "Formula/blurt.rb",
+      "README.md"
+    ],
+    "dirty_files": 0
+  },
+  "learnings": [
+    {
+      "key": "task-packaging-changes",
+      "content": "Modified 5 files (+199, -5): .github/workflows/ci.yml, .github/workflows/release.yml, .hence/context-manifest.json, Formula/blurt.rb, README.md",
+      "memory_type": "episodic",
+      "confidence": 0.8
+    }
+  ],
+  "branch_name": "hence/packaging-v1",
+  "evaluated_at": "2026-02-18T10:25:51Z"
+}

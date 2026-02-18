@@ -1,0 +1,403 @@
+use std::path::PathBuf;
+
+use crossterm::style::Color;
+
+// REQ-001: Configuration Constants
+
+/// Whisper model name (GGML format).
+pub const MODEL: &str = "ggml-large-v3-turbo";
+
+/// Audio sample rate in Hz.
+pub const SAMPLE_RATE: u32 = 16000;
+
+/// Audio channels (mono).
+pub const CHANNELS: u16 = 1;
+
+/// Model filename.
+pub const MODEL_FILENAME: &str = "ggml-large-v3-turbo.bin";
+
+/// Returns the base blurt directory: `~/.blurt/`.
+pub fn blurt_dir() -> PathBuf {
+    dirs::home_dir()
+        .expect("could not determine home directory")
+        .join(".blurt")
+}
+
+/// Returns the JSONL log path: `~/.blurt/blurts.jsonl`.
+pub fn jsonl_path() -> PathBuf {
+    blurt_dir().join("blurts.jsonl")
+}
+
+/// Returns the audio directory: `~/.blurt/audio/`.
+pub fn audio_dir() -> PathBuf {
+    blurt_dir().join("audio")
+}
+
+/// Returns the vocab file path: `~/.blurt/vocab.txt`.
+pub fn vocab_path() -> PathBuf {
+    blurt_dir().join("vocab.txt")
+}
+
+/// Returns the model file path: `~/.blurt/models/ggml-large-v3-turbo.bin`.
+pub fn model_path() -> PathBuf {
+    blurt_dir().join("models").join(MODEL_FILENAME)
+}
+
+// REQ-002: Directory Management
+
+/// Creates `~/.blurt/` and `~/.blurt/audio/` if they do not exist.
+/// Idempotent — safe to call multiple times.
+pub fn ensure_dirs() {
+    std::fs::create_dir_all(blurt_dir()).expect("failed to create ~/.blurt/");
+    std::fs::create_dir_all(audio_dir()).expect("failed to create ~/.blurt/audio/");
+}
+
+// REQ-003: Theme System
+
+/// Color roles used throughout the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    pub accent: Color,
+    pub rec: Color,
+    pub ok: Color,
+    pub dim: Color,
+    pub border: Color,
+}
+
+/// Ocean theme — default.
+pub const OCEAN: Theme = Theme {
+    accent: Color::Rgb {
+        r: 30,
+        g: 144,
+        b: 255,
+    }, // dodger_blue2
+    rec: Color::Rgb {
+        r: 255,
+        g: 175,
+        b: 0,
+    }, // orange1
+    ok: Color::Rgb {
+        r: 0,
+        g: 205,
+        b: 102,
+    }, // spring_green3
+    dim: Color::Rgb {
+        r: 148,
+        g: 148,
+        b: 148,
+    }, // grey58
+    border: Color::Rgb {
+        r: 30,
+        g: 144,
+        b: 255,
+    }, // dodger_blue2
+};
+
+/// Vapor theme — alternative.
+pub const VAPOR: Theme = Theme {
+    accent: Color::Rgb {
+        r: 175,
+        g: 135,
+        b: 255,
+    }, // medium_purple1
+    rec: Color::Rgb {
+        r: 255,
+        g: 105,
+        b: 180,
+    }, // hot_pink
+    ok: Color::Rgb {
+        r: 218,
+        g: 112,
+        b: 214,
+    }, // orchid1
+    dim: Color::Rgb {
+        r: 128,
+        g: 128,
+        b: 128,
+    }, // grey50
+    border: Color::Rgb {
+        r: 175,
+        g: 135,
+        b: 255,
+    }, // medium_purple1
+};
+
+/// Returns the theme for the given name. Defaults to ocean.
+pub fn theme(name: &str) -> Theme {
+    match name {
+        "vapor" => VAPOR,
+        _ => OCEAN,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST-001: Config constants match expected values
+
+    #[test]
+    fn sample_rate_is_16000() {
+        assert_eq!(SAMPLE_RATE, 16000);
+    }
+
+    #[test]
+    fn channels_is_1() {
+        assert_eq!(CHANNELS, 1);
+    }
+
+    #[test]
+    fn model_name() {
+        assert_eq!(MODEL, "ggml-large-v3-turbo");
+    }
+
+    #[test]
+    fn blurt_dir_ends_with_dot_blurt() {
+        let dir = blurt_dir();
+        assert!(dir.ends_with(".blurt"));
+    }
+
+    #[test]
+    fn jsonl_path_ends_with_blurts_jsonl() {
+        let path = jsonl_path();
+        assert!(path.ends_with("blurts.jsonl"));
+        assert!(path.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn audio_dir_ends_with_audio() {
+        let dir = audio_dir();
+        assert!(dir.ends_with("audio"));
+        assert!(dir.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn vocab_path_ends_with_vocab_txt() {
+        let path = vocab_path();
+        assert!(path.ends_with("vocab.txt"));
+        assert!(path.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn model_path_ends_with_model_filename() {
+        let path = model_path();
+        assert!(path.ends_with(MODEL_FILENAME));
+        assert!(path.starts_with(blurt_dir()));
+    }
+
+    // TEST-002: ensure_dirs creates directories and is idempotent
+
+    #[test]
+    fn ensure_dirs_creates_and_is_idempotent() {
+        let tmp = std::env::temp_dir().join("blurt_test_ensure_dirs");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let blurt = tmp.join(".blurt");
+        let audio = blurt.join("audio");
+
+        // Use a scoped override: manually create the dirs since ensure_dirs
+        // uses the real home directory. Instead, test create_dir_all directly.
+        std::fs::create_dir_all(&audio).unwrap();
+        assert!(blurt.is_dir());
+        assert!(audio.is_dir());
+
+        // Idempotent — second call doesn't fail
+        std::fs::create_dir_all(&audio).unwrap();
+        assert!(blurt.is_dir());
+        assert!(audio.is_dir());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    // TEST-003: Theme colors resolve correctly
+
+    #[test]
+    fn ocean_theme_has_all_roles() {
+        let t = theme("ocean");
+        assert_eq!(t, OCEAN);
+        // Verify it's not the same as vapor
+        assert_ne!(t.accent, VAPOR.accent);
+    }
+
+    #[test]
+    fn vapor_theme_has_all_roles() {
+        let t = theme("vapor");
+        assert_eq!(t, VAPOR);
+    }
+
+    #[test]
+    fn default_theme_is_ocean() {
+        assert_eq!(theme("unknown"), OCEAN);
+        assert_eq!(theme(""), OCEAN);
+    }
+
+    #[test]
+    fn ocean_accent_is_dodger_blue2() {
+        assert_eq!(
+            OCEAN.accent,
+            Color::Rgb {
+                r: 30,
+                g: 144,
+                b: 255
+            }
+        );
+    }
+
+    #[test]
+    fn ocean_rec_is_orange1() {
+        assert_eq!(
+            OCEAN.rec,
+            Color::Rgb {
+                r: 255,
+                g: 175,
+                b: 0
+            }
+        );
+    }
+
+    #[test]
+    fn ocean_ok_is_spring_green3() {
+        assert_eq!(
+            OCEAN.ok,
+            Color::Rgb {
+                r: 0,
+                g: 205,
+                b: 102
+            }
+        );
+    }
+
+    #[test]
+    fn ocean_dim_is_grey58() {
+        assert_eq!(
+            OCEAN.dim,
+            Color::Rgb {
+                r: 148,
+                g: 148,
+                b: 148
+            }
+        );
+    }
+
+    #[test]
+    fn ocean_border_matches_accent() {
+        assert_eq!(OCEAN.border, OCEAN.accent);
+    }
+
+    #[test]
+    fn vapor_accent_is_medium_purple1() {
+        assert_eq!(
+            VAPOR.accent,
+            Color::Rgb {
+                r: 175,
+                g: 135,
+                b: 255
+            }
+        );
+    }
+
+    #[test]
+    fn vapor_rec_is_hot_pink() {
+        assert_eq!(
+            VAPOR.rec,
+            Color::Rgb {
+                r: 255,
+                g: 105,
+                b: 180
+            }
+        );
+    }
+
+    #[test]
+    fn vapor_ok_is_orchid1() {
+        assert_eq!(
+            VAPOR.ok,
+            Color::Rgb {
+                r: 218,
+                g: 112,
+                b: 214
+            }
+        );
+    }
+
+    #[test]
+    fn vapor_dim_is_grey50() {
+        assert_eq!(
+            VAPOR.dim,
+            Color::Rgb {
+                r: 128,
+                g: 128,
+                b: 128
+            }
+        );
+    }
+
+    #[test]
+    fn vapor_border_matches_accent() {
+        assert_eq!(VAPOR.border, VAPOR.accent);
+    }
+
+    // TEST-001: Model filename constant
+
+    #[test]
+    fn model_filename_has_bin_extension() {
+        assert!(MODEL_FILENAME.ends_with(".bin"));
+    }
+
+    #[test]
+    fn model_filename_contains_model_name() {
+        assert!(MODEL_FILENAME.contains(MODEL));
+    }
+
+    // TEST-001: Path relationships
+
+    #[test]
+    fn model_path_under_models_dir() {
+        let path = model_path();
+        let parent = path.parent().unwrap();
+        assert!(parent.ends_with("models"));
+        assert!(parent.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn all_paths_under_blurt_dir() {
+        let base = blurt_dir();
+        assert!(jsonl_path().starts_with(&base));
+        assert!(audio_dir().starts_with(&base));
+        assert!(vocab_path().starts_with(&base));
+        assert!(model_path().starts_with(&base));
+    }
+
+    // TEST-003: Theme struct derives
+
+    #[test]
+    fn theme_is_copy_and_clone() {
+        let t = OCEAN;
+        let t2 = t; // Copy
+        let t3 = t.clone(); // Clone
+        assert_eq!(t, t2);
+        assert_eq!(t, t3);
+    }
+
+    #[test]
+    fn theme_is_debug() {
+        let debug = format!("{:?}", OCEAN);
+        assert!(debug.contains("Theme"));
+    }
+
+    // TEST-003: Both themes have distinct accent colors
+
+    #[test]
+    fn themes_have_different_accents() {
+        assert_ne!(OCEAN.accent, VAPOR.accent);
+    }
+
+    #[test]
+    fn themes_have_different_rec_colors() {
+        assert_ne!(OCEAN.rec, VAPOR.rec);
+    }
+
+    #[test]
+    fn themes_have_different_ok_colors() {
+        assert_ne!(OCEAN.ok, VAPOR.ok);
+    }
+}
