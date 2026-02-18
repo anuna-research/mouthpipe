@@ -159,9 +159,11 @@ impl WhisperModel {
 
         spinner.stop();
 
-        // Print "Ready." in ok color
+        // Print "Ready." in ok color, then reprint the hint
+        // (the original hint scrolls off screen due to whisper.cpp debug output)
         use crossterm::style::Stylize;
         println!("  {}", "Ready.".with(theme.ok));
+        tui::print_hint(&theme);
 
         *guard = Some(ctx);
         Ok(())
