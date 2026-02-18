@@ -194,12 +194,14 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         let recorder = Arc::clone(&recorder);
         let spinner = Arc::clone(&spinner);
         let ring_buf = Arc::clone(&ring_buf);
+        let model = Arc::clone(&model);
         move || {
             let recorder = Arc::clone(&recorder);
             let spinner = Arc::clone(&spinner);
             let ring_buf = Arc::clone(&ring_buf);
+            let model = Arc::clone(&model);
             std::thread::spawn(move || {
-                start_recording(&recorder, &spinner, &ring_buf, &theme);
+                start_recording(&recorder, &spinner, &ring_buf, &model, &theme);
             });
         }
     };
@@ -305,13 +307,14 @@ fn start_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
     spinner: &Arc<Mutex<Option<tui::Spinner>>>,
     ring_buf: &Arc<RingBuffer>,
+    model: &Arc<WhisperModel>,
     theme: &config::Theme,
 ) {
     {
         let mut rec = recorder.lock().unwrap();
 
-        // Bail out if ring buffer is active (double-tap in progress)
-        if rec.is_recording() || ring_buf.is_active() {
+        // Bail out if model not loaded, ring buffer active, or already recording
+        if rec.is_recording() || ring_buf.is_active() || !model.is_loaded() {
             return;
         }
 

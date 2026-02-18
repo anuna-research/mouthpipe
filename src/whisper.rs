@@ -103,7 +103,6 @@ impl WhisperModel {
     }
 
     /// Returns whether the model is currently loaded.
-    #[cfg(test)]
     pub fn is_loaded(&self) -> bool {
         self.ctx.lock().unwrap().is_some()
     }
