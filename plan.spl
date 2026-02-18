@@ -319,3 +319,21 @@
   (normally r-cl-state-v1-project-setup-by-claude claim-v1-project-setup-by-claude state-claimed-v1-project-setup-by-claude)
   (normally r-cl-chain-v1-project-setup-by-claude state-claimed-v1-project-setup-by-claude claimed-project-setup)
 )
+
+(claims agent:claude
+  :at "2026-02-18T05:36:07Z"
+  (given completed-spec)
+  (given spawn-result-v1-spec-by-claude)
+)
+
+(claims agent:claude
+  :at "2026-02-18T09:21:31Z"
+  (given completed-project-setup))
+
+(claims agent:claude
+  :at "2026-02-18T09:21:36Z"
+  (given completed-sound-playback))
+
+(claims agent:claude
+  :at "2026-02-18T09:21:37Z"
+  (given completed-wav-io))
