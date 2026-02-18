@@ -3,24 +3,25 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 3,
-    "insertions": 320,
-    "deletions": 5,
+    "files_changed": 4,
+    "insertions": 586,
+    "deletions": 6,
     "file_list": [
       ".hence/context-manifest.json",
-      "src/audio.rs",
-      "src/main.rs"
+      "src/cli.rs",
+      "src/main.rs",
+      "src/tui.rs"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-audio-capture-changes",
-      "content": "Modified 3 files (+320, -5): .hence/context-manifest.json, src/audio.rs, src/main.rs",
+      "key": "task-tui-changes",
+      "content": "Modified 4 files (+586, -6): .hence/context-manifest.json, src/cli.rs, src/main.rs, src/tui.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/audio-capture-v1",
-  "evaluated_at": "2026-02-18T09:42:47Z"
+  "branch_name": "hence/tui-v1",
+  "evaluated_at": "2026-02-18T09:49:17Z"
 }

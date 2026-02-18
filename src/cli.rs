@@ -81,10 +81,11 @@ fn parse_log_n(args: &[String]) -> usize {
 
 /// Prints styled help text matching the Python `show_help()` format.
 fn show_help() {
+    let theme = crate::config::theme("ocean");
     println!(
         "  {}",
         "blurt — on-device speech-to-text for macOS"
-            .with(Color::Cyan)
+            .with(theme.accent)
             .attribute(Attribute::Bold)
     );
     println!();
