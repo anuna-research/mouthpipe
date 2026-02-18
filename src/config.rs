@@ -335,4 +335,69 @@ mod tests {
     fn vapor_border_matches_accent() {
         assert_eq!(VAPOR.border, VAPOR.accent);
     }
+
+    // TEST-001: Model filename constant
+
+    #[test]
+    fn model_filename_has_bin_extension() {
+        assert!(MODEL_FILENAME.ends_with(".bin"));
+    }
+
+    #[test]
+    fn model_filename_contains_model_name() {
+        assert!(MODEL_FILENAME.contains(MODEL));
+    }
+
+    // TEST-001: Path relationships
+
+    #[test]
+    fn model_path_under_models_dir() {
+        let path = model_path();
+        let parent = path.parent().unwrap();
+        assert!(parent.ends_with("models"));
+        assert!(parent.starts_with(blurt_dir()));
+    }
+
+    #[test]
+    fn all_paths_under_blurt_dir() {
+        let base = blurt_dir();
+        assert!(jsonl_path().starts_with(&base));
+        assert!(audio_dir().starts_with(&base));
+        assert!(vocab_path().starts_with(&base));
+        assert!(model_path().starts_with(&base));
+    }
+
+    // TEST-003: Theme struct derives
+
+    #[test]
+    fn theme_is_copy_and_clone() {
+        let t = OCEAN;
+        let t2 = t; // Copy
+        let t3 = t.clone(); // Clone
+        assert_eq!(t, t2);
+        assert_eq!(t, t3);
+    }
+
+    #[test]
+    fn theme_is_debug() {
+        let debug = format!("{:?}", OCEAN);
+        assert!(debug.contains("Theme"));
+    }
+
+    // TEST-003: Both themes have distinct accent colors
+
+    #[test]
+    fn themes_have_different_accents() {
+        assert_ne!(OCEAN.accent, VAPOR.accent);
+    }
+
+    #[test]
+    fn themes_have_different_rec_colors() {
+        assert_ne!(OCEAN.rec, VAPOR.rec);
+    }
+
+    #[test]
+    fn themes_have_different_ok_colors() {
+        assert_ne!(OCEAN.ok, VAPOR.ok);
+    }
 }

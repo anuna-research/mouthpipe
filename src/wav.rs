@@ -47,15 +47,15 @@ pub fn write_wav(path: &Path, samples: &[f32]) -> std::io::Result<()> {
         sample_format: SampleFormat::Int,
     };
 
-    let mut writer = WavWriter::create(path, spec).map_err(|e| std::io::Error::other(e))?;
+    let mut writer = WavWriter::create(path, spec).map_err(std::io::Error::other)?;
 
     for &sample in samples {
         writer
             .write_sample(f32_to_i16(sample))
-            .map_err(|e| std::io::Error::other(e))?;
+            .map_err(std::io::Error::other)?;
     }
 
-    writer.finalize().map_err(|e| std::io::Error::other(e))?;
+    writer.finalize().map_err(std::io::Error::other)?;
 
     Ok(())
 }
@@ -133,5 +133,96 @@ mod tests {
         let home = dirs::home_dir().unwrap();
         assert!(dir.starts_with(&home));
         assert!(dir.ends_with("audio"));
+    }
+
+    // TEST-NFR-005-D: WAV compatibility with Python wave module format
+
+    #[test]
+    fn wav_header_matches_python_spec() {
+        let dir = std::env::temp_dir().join("blurt-test-wav-compat");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("compat.wav");
+
+        let samples = vec![0.5_f32; 16000]; // 1 second
+        write_wav(&path, &samples).unwrap();
+
+        let reader = WavReader::open(&path).unwrap();
+        let spec = reader.spec();
+
+        // These must match Python's wave module expectations
+        assert_eq!(spec.sample_rate, 16_000, "sample rate must be 16kHz");
+        assert_eq!(spec.channels, 1, "must be mono");
+        assert_eq!(spec.bits_per_sample, 16, "must be 16-bit");
+        assert_eq!(spec.sample_format, SampleFormat::Int, "must be PCM integer");
+
+        // Verify sample count
+        assert_eq!(reader.len(), 16000, "should have 16000 samples");
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    // TEST-006: f32_to_i16 extreme/edge values
+
+    #[test]
+    fn f32_to_i16_small_positive() {
+        // Very small positive value
+        let result = f32_to_i16(0.00001);
+        assert_eq!(result, 0); // 0.00001 * 32767 ≈ 0.32 → truncates to 0
+    }
+
+    #[test]
+    fn f32_to_i16_near_boundary() {
+        // Close to maximum
+        let result = f32_to_i16(0.999);
+        assert_eq!(result, 32734); // 0.999 * 32767 ≈ 32734.233
+    }
+
+    // TEST-006: WAV write and read with realistic audio signal
+
+    #[test]
+    fn wav_sine_wave_round_trip() {
+        let dir = std::env::temp_dir().join("blurt-test-wav-sine");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sine.wav");
+
+        // Generate 1 second of 440Hz sine wave
+        let samples: Vec<f32> = (0..16000)
+            .map(|i| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 16000.0).sin() * 0.8)
+            .collect();
+
+        write_wav(&path, &samples).unwrap();
+
+        let reader = WavReader::open(&path).unwrap();
+        assert_eq!(reader.len(), 16000);
+
+        let read_samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
+        // Verify the first few samples match our conversion
+        for i in 0..10 {
+            let expected = f32_to_i16(samples[i]);
+            assert_eq!(read_samples[i], expected, "sample {i} mismatch");
+        }
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    // TEST-006: Large file write
+
+    #[test]
+    fn wav_large_file() {
+        let dir = std::env::temp_dir().join("blurt-test-wav-large");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("large.wav");
+
+        // 10 seconds of audio
+        let samples = vec![0.1_f32; 160_000];
+        write_wav(&path, &samples).unwrap();
+
+        let reader = WavReader::open(&path).unwrap();
+        assert_eq!(reader.len(), 160_000);
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

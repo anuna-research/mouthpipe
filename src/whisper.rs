@@ -440,6 +440,56 @@ mod tests {
         );
     }
 
+    // TEST-009: Hallucination with multiple segments where only one triggers rule 3
+
+    #[test]
+    fn hallucination_one_bad_segment_among_good_ones() {
+        let segments = vec![
+            Segment {
+                no_speech_prob: 0.1,
+                avg_logprob: -0.5,
+                compression_ratio: 1.0,
+            },
+            Segment {
+                no_speech_prob: 0.1,
+                avg_logprob: -1.5,      // bad
+                compression_ratio: 3.0, // bad
+            },
+            Segment {
+                no_speech_prob: 0.1,
+                avg_logprob: -0.3,
+                compression_ratio: 1.2,
+            },
+        ];
+        assert!(is_hallucination(&segments));
+    }
+
+    #[test]
+    fn hallucination_single_silence_segment() {
+        let segments = vec![Segment {
+            no_speech_prob: 0.9,
+            avg_logprob: -0.5,
+            compression_ratio: 1.0,
+        }];
+        assert!(is_hallucination(&segments));
+    }
+
+    // Compression ratio: single character
+
+    #[test]
+    fn compression_ratio_single_char() {
+        // Single char → no bigrams → returns raw_len / 1 = 1.0
+        let ratio = compute_compression_ratio("a");
+        assert_eq!(ratio, 1.0);
+    }
+
+    #[test]
+    fn compression_ratio_two_chars() {
+        // "ab" → 1 bigram → 2 / 1 = 2.0
+        let ratio = compute_compression_ratio("ab");
+        assert_eq!(ratio, 2.0);
+    }
+
     // TranscribeError display
 
     #[test]
@@ -452,5 +502,31 @@ mod tests {
     fn error_display_inference_failed() {
         let err = TranscribeError::InferenceFailed("timeout".to_string());
         assert_eq!(format!("{err}"), "inference failed: timeout");
+    }
+
+    // TranscribeError is Error trait
+
+    #[test]
+    fn transcribe_error_is_std_error() {
+        let err: Box<dyn std::error::Error> =
+            Box::new(TranscribeError::ModelNotFound("x".to_string()));
+        assert!(err.to_string().contains("model not found"));
+    }
+
+    // TranscribeResult fields
+
+    #[test]
+    fn transcribe_result_fields() {
+        let result = TranscribeResult {
+            text: "hello world".to_string(),
+            segments: vec![Segment {
+                no_speech_prob: 0.1,
+                avg_logprob: -0.5,
+                compression_ratio: 1.2,
+            }],
+        };
+        assert_eq!(result.text, "hello world");
+        assert_eq!(result.segments.len(), 1);
+        assert_eq!(result.segments[0].no_speech_prob, 0.1);
     }
 }

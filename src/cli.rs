@@ -146,4 +146,31 @@ mod tests {
         let args: Vec<String> = vec!["-n".into()];
         assert_eq!(parse_log_n(&args), 20);
     }
+
+    // TEST-014: parse_log_n with extra args
+
+    #[test]
+    fn parse_log_n_with_extra_args_before() {
+        let args: Vec<String> = vec!["--verbose".into(), "-n".into(), "10".into()];
+        assert_eq!(parse_log_n(&args), 10);
+    }
+
+    #[test]
+    fn parse_log_n_zero() {
+        let args: Vec<String> = vec!["-n".into(), "0".into()];
+        assert_eq!(parse_log_n(&args), 0);
+    }
+
+    #[test]
+    fn parse_log_n_large_value() {
+        let args: Vec<String> = vec!["-n".into(), "1000".into()];
+        assert_eq!(parse_log_n(&args), 1000);
+    }
+
+    #[test]
+    fn parse_log_n_negative_is_invalid() {
+        // -1 can't parse to usize
+        let args: Vec<String> = vec!["-n".into(), "-1".into()];
+        assert_eq!(parse_log_n(&args), 20);
+    }
 }

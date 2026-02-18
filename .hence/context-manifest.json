@@ -1,12 +1,12 @@
 {
-  "task_id": "hallucination-detect",
+  "task_id": "tests",
   "token_budget": 8000,
-  "tokens_used": 772,
+  "tokens_used": 791,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Port _is_hallucination() plus RMS silence and min-duration checks. See REQ-009.",
-      "token_cost": 19,
+      "content": "Test suite: unit (hallucination, vocab, config, WAV, CLI), integration (recording state machine, JSONL, clipboard), proptest. See TEST-001 through TEST-N.",
+      "token_cost": 38,
       "priority": "PlanMeta"
     },
     {
@@ -77,5 +77,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T10:05:18Z"
+  "constructed_at": "2026-02-18T10:08:19Z"
 }
