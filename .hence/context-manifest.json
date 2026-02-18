@@ -1,12 +1,12 @@
 {
-  "task_id": "tests",
+  "task_id": "main-loop",
   "token_budget": 8000,
-  "tokens_used": 791,
+  "tokens_used": 783,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Test suite: unit (hallucination, vocab, config, WAV, CLI), integration (recording state machine, JSONL, clipboard), proptest. See TEST-001 through TEST-N.",
-      "token_cost": 38,
+      "content": "Wire all modules into main(). CLI dispatch, banner, model pre-warm, keyboard listener loop, Ctrl+C shutdown. See REQ-017.",
+      "token_cost": 30,
       "priority": "PlanMeta"
     },
     {
@@ -77,5 +77,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-18T10:08:19Z"
+  "constructed_at": "2026-02-18T10:16:38Z"
 }
