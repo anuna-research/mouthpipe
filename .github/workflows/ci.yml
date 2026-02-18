@@ -33,3 +33,15 @@ jobs:
 
       - name: Test
         run: cargo test
+
+      - name: Release build
+        run: cargo build --release
+
+      - name: Check binary size
+        run: |
+          SIZE=$(stat -f%z target/release/blurt)
+          echo "Binary size: $SIZE bytes ($(( SIZE / 1024 / 1024 )) MB)"
+          if [ "$SIZE" -gt 20971520 ]; then
+            echo "::error::Binary exceeds 20MB limit (NFR-003)"
+            exit 1
+          fi

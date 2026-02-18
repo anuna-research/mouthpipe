@@ -3,25 +3,26 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 4,
-    "insertions": 296,
-    "deletions": 8,
+    "files_changed": 5,
+    "insertions": 199,
+    "deletions": 5,
     "file_list": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/release.yml",
       ".hence/context-manifest.json",
-      "Cargo.lock",
-      "Cargo.toml",
-      "src/cli.rs"
+      "Formula/blurt.rb",
+      "README.md"
     ],
     "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-main-loop-changes",
-      "content": "Modified 4 files (+296, -8): .hence/context-manifest.json, Cargo.lock, Cargo.toml, src/cli.rs",
+      "key": "task-packaging-changes",
+      "content": "Modified 5 files (+199, -5): .github/workflows/ci.yml, .github/workflows/release.yml, .hence/context-manifest.json, Formula/blurt.rb, README.md",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/main-loop-v1",
-  "evaluated_at": "2026-02-18T10:22:36Z"
+  "branch_name": "hence/packaging-v1",
+  "evaluated_at": "2026-02-18T10:25:51Z"
 }
