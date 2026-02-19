@@ -333,3 +333,16 @@
   (given completed-recorder-abstraction)
   (given spawn-result-v1-recorder-abstraction-by-claude)
 )
+
+(claims agent:claude
+  :at "2026-02-19T03:45:00Z"
+  (given claim-v1-tui-integration-by-claude)
+  (normally r-cl-state-v1-tui-integration-by-claude claim-v1-tui-integration-by-claude state-claimed-v1-tui-integration-by-claude)
+  (normally r-cl-chain-v1-tui-integration-by-claude state-claimed-v1-tui-integration-by-claude claimed-tui-integration)
+)
+
+(claims agent:claude
+  :at "2026-02-19T04:00:00Z"
+  (given completed-tui-integration)
+  (given spawn-result-v1-tui-integration-by-claude)
+)
