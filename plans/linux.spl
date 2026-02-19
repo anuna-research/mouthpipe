@@ -1,0 +1,119 @@
+;; IMPL-002: Add Linux Support to Blurt
+;; Cross-platform abstractions for clipboard, keyboard permissions, and sound.
+
+(meta plan
+  (id "IMPL-002")
+  (title "Add Linux Support to Blurt")
+  (version "1.0.0")
+  (status "active")
+  (created "2026-02-19")
+  (author "agent:architect")
+  (spec "SPEC-001")
+  (description "Add Linux (X11/Wayland) support behind cfg(target_os) gates. Replace macOS-only subprocess calls with cross-platform alternatives. Core stack (whisper.cpp, cpal, rdev, ratatui) already works on Linux."))
+
+;; --- Agents ---
+
+(given agent-rustdev-available)
+
+;; ============================================================================
+;; Phase 1 — Platform Abstraction Layer
+;; ============================================================================
+
+(given task-clipboard-abstraction)
+(given task-sound-abstraction)
+(given task-keyboard-abstraction)
+(given no-deps-clipboard-abstraction)
+(given no-deps-sound-abstraction)
+(given no-deps-keyboard-abstraction)
+
+(meta task-clipboard-abstraction
+  (phase "1-platform-abstraction")
+  (description "Abstract clipboard.rs behind cfg(target_os). macOS: pbcopy/pbpaste/osascript (existing). Linux: xclip/xsel or wl-copy/wl-paste for clipboard, xdotool/wtype for paste-at-cursor.")
+  (acceptance "clipboard::paste_transcription and clipboard::copy_text work on both macOS and Linux. Wayland and X11 both supported."))
+
+(meta task-sound-abstraction
+  (phase "1-platform-abstraction")
+  (description "Abstract sound.rs behind cfg(target_os). macOS: afplay (existing). Linux: paplay (PulseAudio), pw-play (PipeWire), or aplay (ALSA) with fallback chain.")
+  (acceptance "sound::play_on and sound::play_off play embedded MP3s on Linux without panicking. Silent fallback if no player found."))
+
+(meta task-keyboard-abstraction
+  (phase "1-platform-abstraction")
+  (description "Abstract keyboard.rs check_accessibility behind cfg(target_os). macOS: AXIsProcessTrustedWithOptions (existing). Linux: no-op (return true) since rdev uses X11/evdev directly without extra permissions.")
+  (acceptance "check_accessibility compiles and returns true on Linux. rdev listener works without permission prompts."))
+
+;; Readiness — all three have no dependencies, can start in parallel
+(normally r-ready-clipboard-abstraction
+  (and task-clipboard-abstraction no-deps-clipboard-abstraction)
+  ready-clipboard-abstraction)
+(normally r-ready-sound-abstraction
+  (and task-sound-abstraction no-deps-sound-abstraction)
+  ready-sound-abstraction)
+(normally r-ready-keyboard-abstraction
+  (and task-keyboard-abstraction no-deps-keyboard-abstraction)
+  ready-keyboard-abstraction)
+
+;; Assignment
+(normally r-assign-clipboard-abstraction-rustdev
+  (and ready-clipboard-abstraction agent-rustdev-available)
+  assign-to-clipboard-abstraction-rustdev)
+(normally r-assign-sound-abstraction-rustdev
+  (and ready-sound-abstraction agent-rustdev-available)
+  assign-to-sound-abstraction-rustdev)
+(normally r-assign-keyboard-abstraction-rustdev
+  (and ready-keyboard-abstraction agent-rustdev-available)
+  assign-to-keyboard-abstraction-rustdev)
+
+;; ============================================================================
+;; Phase 2 — Build & Platform Gate
+;; ============================================================================
+
+(given task-platform-gate)
+
+(meta task-platform-gate
+  (phase "2-build-gate")
+  (description "Remove the macOS-only guard in cli.rs listen_mode. Update Cargo.toml target-specific dependencies if needed (e.g. rdev features). Ensure cargo build compiles on Linux targets via cross-compilation or CI.")
+  (acceptance "cargo build --target x86_64-unknown-linux-gnu compiles without errors. No macOS-only code runs unconditionally."))
+
+(normally r-ready-platform-gate
+  (and task-platform-gate
+       completed-clipboard-abstraction
+       completed-sound-abstraction
+       completed-keyboard-abstraction)
+  ready-platform-gate)
+
+(normally r-assign-platform-gate-rustdev
+  (and ready-platform-gate agent-rustdev-available)
+  assign-to-platform-gate-rustdev)
+
+;; ============================================================================
+;; Phase 3 — Testing & CI
+;; ============================================================================
+
+(given task-linux-ci)
+
+(meta task-linux-ci
+  (phase "3-testing")
+  (description "Add Linux target to GitHub Actions CI. Run cargo build, cargo clippy, cargo test on ubuntu-latest. Ensure tests that call macOS-only tools (pbcopy, afplay) are gated behind cfg(target_os = macos).")
+  (acceptance "CI matrix includes Linux. All tests pass on ubuntu-latest. No test depends on macOS-only tools."))
+
+(normally r-ready-linux-ci
+  (and task-linux-ci completed-platform-gate)
+  ready-linux-ci)
+
+(normally r-assign-linux-ci-rustdev
+  (and ready-linux-ci agent-rustdev-available)
+  assign-to-linux-ci-rustdev)
+
+;; ============================================================================
+;; Rule metadata
+;; ============================================================================
+
+(meta r-assign-clipboard-abstraction-rustdev
+  (description "Clipboard abstraction goes to Rust developer")
+  (justification "Requires platform-specific subprocess knowledge"))
+(meta r-assign-sound-abstraction-rustdev
+  (description "Sound abstraction goes to Rust developer")
+  (justification "Simple subprocess swap with fallback logic"))
+(meta r-assign-keyboard-abstraction-rustdev
+  (description "Keyboard permission abstraction goes to Rust developer")
+  (justification "Simplest task — Linux needs no permission check"))
