@@ -721,7 +721,10 @@ mod tests {
             device_id: "mic-1".to_string(),
         };
         save_audio_source(&tmp, &device);
-        assert!(matches!(load_audio_source(&tmp), AudioSource::InputDevice { .. }));
+        assert!(matches!(
+            load_audio_source(&tmp),
+            AudioSource::InputDevice { .. }
+        ));
         save_audio_source(&tmp, &AudioSource::DefaultInput);
         assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
         let _ = std::fs::remove_file(&tmp);
@@ -746,7 +749,10 @@ mod tests {
         .unwrap();
         let loaded = load_audio_source(&tmp);
         assert!(matches!(loaded, AudioSource::AppAudio { .. }));
-        if let AudioSource::AppAudio { name, bundle_id, .. } = loaded {
+        if let AudioSource::AppAudio {
+            name, bundle_id, ..
+        } = loaded
+        {
             assert_eq!(name, "Zoom");
             assert_eq!(bundle_id, "us.zoom.xos");
         }
@@ -769,12 +775,16 @@ mod tests {
             name: "Built-in".to_string(),
             device_id: "builtin-1".to_string(),
         };
-        let found = available.iter().any(|s| {
-            matches!(s, AudioSource::InputDevice { device_id: id, .. } if id == "builtin-1")
-        });
+        let found = available.iter().any(
+            |s| matches!(s, AudioSource::InputDevice { device_id: id, .. } if id == "builtin-1"),
+        );
         assert!(found);
         // Should use persisted source
-        let source = if found { persisted } else { AudioSource::DefaultInput };
+        let source = if found {
+            persisted
+        } else {
+            AudioSource::DefaultInput
+        };
         assert!(matches!(source, AudioSource::InputDevice { .. }));
     }
 
@@ -785,55 +795,63 @@ mod tests {
             name: "Blue Yeti".to_string(),
             device_id: "usb-yeti-1".to_string(),
         };
-        let found = available.iter().any(|s| {
-            matches!(s, AudioSource::InputDevice { device_id: id, .. } if id == "usb-yeti-1")
-        });
+        let found = available.iter().any(
+            |s| matches!(s, AudioSource::InputDevice { device_id: id, .. } if id == "usb-yeti-1"),
+        );
         assert!(!found);
-        let source = if found { persisted } else { AudioSource::DefaultInput };
+        let source = if found {
+            persisted
+        } else {
+            AudioSource::DefaultInput
+        };
         assert_eq!(source, AudioSource::DefaultInput);
     }
 
     #[test]
     fn validate_persisted_app_not_running_falls_back() {
-        let running: Vec<AudioSource> = vec![
-            AudioSource::AppAudio {
-                name: "Safari".to_string(),
-                bundle_id: "com.apple.Safari".to_string(),
-                process_id: 100,
-            },
-        ];
+        let running: Vec<AudioSource> = vec![AudioSource::AppAudio {
+            name: "Safari".to_string(),
+            bundle_id: "com.apple.Safari".to_string(),
+            process_id: 100,
+        }];
         let persisted = AudioSource::AppAudio {
             name: "Zoom".to_string(),
             bundle_id: "us.zoom.xos".to_string(),
             process_id: 0,
         };
-        let found = running.iter().any(|s| {
-            matches!(s, AudioSource::AppAudio { bundle_id: bid, .. } if bid == "us.zoom.xos")
-        });
+        let found = running.iter().any(
+            |s| matches!(s, AudioSource::AppAudio { bundle_id: bid, .. } if bid == "us.zoom.xos"),
+        );
         assert!(!found);
-        let source = if found { persisted } else { AudioSource::DefaultInput };
+        let source = if found {
+            persisted
+        } else {
+            AudioSource::DefaultInput
+        };
         assert_eq!(source, AudioSource::DefaultInput);
     }
 
     #[test]
     fn validate_persisted_app_running_uses_persisted() {
-        let running: Vec<AudioSource> = vec![
-            AudioSource::AppAudio {
-                name: "Zoom".to_string(),
-                bundle_id: "us.zoom.xos".to_string(),
-                process_id: 555,
-            },
-        ];
+        let running: Vec<AudioSource> = vec![AudioSource::AppAudio {
+            name: "Zoom".to_string(),
+            bundle_id: "us.zoom.xos".to_string(),
+            process_id: 555,
+        }];
         let persisted = AudioSource::AppAudio {
             name: "Zoom".to_string(),
             bundle_id: "us.zoom.xos".to_string(),
             process_id: 0, // process_id is 0 from persistence
         };
-        let found = running.iter().any(|s| {
-            matches!(s, AudioSource::AppAudio { bundle_id: bid, .. } if bid == "us.zoom.xos")
-        });
+        let found = running.iter().any(
+            |s| matches!(s, AudioSource::AppAudio { bundle_id: bid, .. } if bid == "us.zoom.xos"),
+        );
         assert!(found);
-        let source = if found { persisted } else { AudioSource::DefaultInput };
+        let source = if found {
+            persisted
+        } else {
+            AudioSource::DefaultInput
+        };
         assert!(matches!(source, AudioSource::AppAudio { .. }));
     }
 

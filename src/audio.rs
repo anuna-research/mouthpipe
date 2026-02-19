@@ -92,9 +92,7 @@ impl AudioRecorder {
 
         let result = match &self.source {
             AudioSource::DefaultInput => self.start_cpal(None),
-            AudioSource::InputDevice { device_id, .. } => {
-                self.start_cpal(Some(device_id.clone()))
-            }
+            AudioSource::InputDevice { device_id, .. } => self.start_cpal(Some(device_id.clone())),
             AudioSource::AppAudio { process_id, .. } => self.start_app_audio(*process_id),
         };
 
@@ -697,6 +695,9 @@ mod tests {
         });
         let result = rec.start();
         assert!(result.is_err());
-        assert!(!rec.is_recording(), "recording flag should be reset on failure");
+        assert!(
+            !rec.is_recording(),
+            "recording flag should be reset on failure"
+        );
     }
 }

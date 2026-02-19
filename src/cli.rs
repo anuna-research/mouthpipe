@@ -140,7 +140,10 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     let (audio_source, audio_source_display, audio_source_warning) = {
         let persisted = config::load_audio_source(&config::audio_source_path());
         match persisted {
-            audio_source::AudioSource::InputDevice { ref name, ref device_id } => {
+            audio_source::AudioSource::InputDevice {
+                ref name,
+                ref device_id,
+            } => {
                 let available = audio::enumerate_input_devices();
                 let found = available.iter().any(|s| {
                     matches!(s, audio_source::AudioSource::InputDevice { device_id: id, .. } if id == device_id)
@@ -150,10 +153,18 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
                     (persisted, display, None)
                 } else {
                     let warning = format!("Input device '{name}' disconnected — using default");
-                    (audio_source::AudioSource::DefaultInput, "Default input".to_string(), Some(warning))
+                    (
+                        audio_source::AudioSource::DefaultInput,
+                        "Default input".to_string(),
+                        Some(warning),
+                    )
                 }
             }
-            audio_source::AudioSource::AppAudio { ref name, ref bundle_id, .. } => {
+            audio_source::AudioSource::AppAudio {
+                ref name,
+                ref bundle_id,
+                ..
+            } => {
                 let running = crate::screen_capture::enumerate_app_audio_sources();
                 let found = running.iter().any(|s| {
                     matches!(s, audio_source::AudioSource::AppAudio { bundle_id: bid, .. } if bid == bundle_id)
@@ -163,7 +174,11 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
                     (persisted, display, None)
                 } else {
                     let warning = format!("App '{name}' not running — using default");
-                    (audio_source::AudioSource::DefaultInput, "Default input".to_string(), Some(warning))
+                    (
+                        audio_source::AudioSource::DefaultInput,
+                        "Default input".to_string(),
+                        Some(warning),
+                    )
                 }
             }
             audio_source::AudioSource::DefaultInput => {
@@ -231,7 +246,15 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     );
 
     // Run ratatui app on main thread (blocks)
-    tui::run_app(app, rx, audio_buf, popup_active, output_mode, shortcut, recorder)
+    tui::run_app(
+        app,
+        rx,
+        audio_buf,
+        popup_active,
+        output_mode,
+        shortcut,
+        recorder,
+    )
 }
 
 /// Spawns a tick timer that sends AppEvent::Tick every 80ms.

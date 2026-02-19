@@ -198,9 +198,9 @@ impl AppAudioRecorder {
     /// Returns an error if the app cannot be found or the stream fails to start.
     pub fn start(&mut self, process_id: u32) -> Result<(), String> {
         use block2::RcBlock;
+        use objc2::AnyThread;
         use objc2::rc::Retained;
         use objc2::runtime::ProtocolObject;
-        use objc2::AnyThread;
         use objc2_foundation::{NSArray, NSError, NSProcessInfo};
         use objc2_screen_capture_kit::{
             SCContentFilter, SCRunningApplication, SCShareableContent, SCStream,
@@ -669,8 +669,8 @@ mod tests {
         // On macOS < 13, may return UnsupportedOS.
         // On non-macOS, returns UnsupportedOS.
         match status {
-            AppAudioStatus::Available(_) => {} // expected on macOS 13+
-            AppAudioStatus::UnsupportedOS => {} // acceptable on older macOS or non-macOS
+            AppAudioStatus::Available(_) => {}     // expected on macOS 13+
+            AppAudioStatus::UnsupportedOS => {}    // acceptable on older macOS or non-macOS
             AppAudioStatus::PermissionDenied => {} // acceptable if permission not granted
         }
         // The function should not panic — that's the key assertion
@@ -685,7 +685,10 @@ mod tests {
                 assert_eq!(sources.len(), plain.len());
             }
             _ => {
-                assert!(plain.is_empty(), "plain enumerate should be empty when status is not Available");
+                assert!(
+                    plain.is_empty(),
+                    "plain enumerate should be empty when status is not Available"
+                );
             }
         }
     }
