@@ -1,12 +1,12 @@
 {
-  "task_id": "input-device-enumeration",
+  "task_id": "screencapturekit-enumeration",
   "token_budget": 8000,
-  "tokens_used": 620,
+  "tokens_used": 660,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Implement enumerate_input_devices() using cpal host.input_devices(). Always include 'Default input' as first entry. Filter out devices with empty names. Enumerate fresh each time popup opens.",
-      "token_cost": 47,
+      "content": "Implement enumerate_app_audio_sources() in a new src/screen_capture.rs module using objc2 FFI to ScreenCaptureKit. Call SCShareableContent to list running apps with windows. Filter out blurt's own PID. Sort alphabetically. Return empty vec on macOS < 13 or permission denied. Gate behind cfg(target_os = macos).",
+      "token_cost": 77,
       "priority": "PlanMeta"
     },
     {
@@ -22,6 +22,12 @@
       "priority": "AgentMemory"
     },
     {
+      "source": "memory/episodic/task-input-device-enumeration-changes",
+      "content": "Modified 1 files (+61, -0): src/audio.rs",
+      "token_cost": 10,
+      "priority": "AgentMemory"
+    },
+    {
       "source": "repo-context/CLAUDE.md",
       "content": "# CLAUDE.md — mouthpipe (Rust)\n\n## Project Overview\n\nMouthpipe is an on-device speech-to-text tool for macOS Apple Silicon. Hold right ⌘, speak, release — transcribed text is pasted at cursor. This is a Rust port of the Python version, targeting a single static binary with native performance via whisper.cpp.\n\nSee `docs/SPEC-001.md` for the full specification.\n\n## Build & Test\n\n```bash\ncargo build              # debug build\ncargo build --release    # release build (LTO + strip)\ncargo test               # run all tests\ncargo clippy             # lint\ncargo fmt --check        # format check\n```\n\n## Architecture\n\n- **Single binary** — all modules compiled into one executable\n- **whisper-rs** — Rust bindings to whisper.cpp for transcription (Metal-accelerated)\n- **cpal** — cross-platform audio capture (16kHz mono f32)\n- **rdev** — global keyboard listener (right ⌘ hold-to-record)\n- **crossterm** — terminal styling (ANSI colors, spinners, tables)\n- **hound** — WAV file I/O (16-bit PCM)\n- **clap** — CLI argument parsing (derive API)\n- **serde/serde_json** — JSONL log serialization\n- **dirs** — `~/.mouthpipe/` path resolution\n- **chrono** — UTC timestamps for logs and filenames\n\n## Key Conventions\n\n- **macOS-only**: uses `pbcopy`, `pbpaste`, `osascript`, `afplay` via subprocess\n- **Data dir**: `~/.mouthpipe/` — contains `mouthpipes.jsonl`, `audio/`, `vocab.txt`, `models/`\n- **Model**: `~/.mouthpipe/models/ggml-large-v3-turbo.bin` (whisper.cpp GGML format)\n- **Audio format**: 16kHz mono, f32 in memory, 16-bit PCM WAV on disk\n- **Data compatibility**: all file formats (JSONL, WAV, vocab.txt) must be byte-compatible with the Python version\n- **Two mutexes**: main lock (recording state) and model lock (whisper model). Never hold both simultaneously.\n- **Sound files**: embedded via `include_bytes!`, played with `afplay`\n- **Timestamps**: UTC, ISO 8601 with `+00:00` suffix (not `Z`)\n\n## Code Style\n\n- Use `cargo fmt` formatting (rustfmt defaults)\n- Use `cargo clippy` with no warnings\n- Prefer `thiserror` or plain enums for error types\n- Keep modules focused — one concern per module\n- Tests go in `#[cfg(test)] mod tests` within each module\n",
       "token_cost": 548,
@@ -29,5 +35,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-19T01:39:04Z"
+  "constructed_at": "2026-02-19T01:43:51Z"
 }
