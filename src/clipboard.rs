@@ -74,7 +74,7 @@ mod tests {
         let original = pbpaste().expect("pbpaste should succeed");
 
         // Non-empty round-trip with UTF-8 bytes
-        let test_data = b"blurt-test-clipboard-\xc3\xa9\xc3\xa0";
+        let test_data = b"mouthpipe-test-clipboard-\xc3\xa9\xc3\xa0";
         pbcopy(test_data).expect("pbcopy should succeed");
         let result = pbpaste().expect("pbpaste should succeed");
         assert_eq!(

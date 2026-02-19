@@ -1,12 +1,12 @@
 #!/bin/bash
 set -e
 
-# Blurt Installer
-# Usage: curl -fsSL https://files.anuna.io/blurt/latest/install.sh | bash
+# Mouthpipe Installer
+# Usage: curl -fsSL https://files.anuna.io/mouthpipe/latest/install.sh | bash
 
-TOOL_NAME="blurt"
+TOOL_NAME="mouthpipe"
 VERSION="${VERSION:-latest}"
-BASE_URL="https://files.anuna.io/blurt"
+BASE_URL="https://files.anuna.io/mouthpipe"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 
 RED='\033[0;31m'
@@ -25,7 +25,7 @@ detect_platform() {
 
   case "$detected_os" in
     darwin*) OS="macos" ;;
-    *)       error "Unsupported OS: $detected_os. Blurt currently only supports macOS." ;;
+    *)       error "Unsupported OS: $detected_os. Mouthpipe currently only supports macOS." ;;
   esac
 
   case "$detected_arch" in
@@ -53,7 +53,7 @@ get_version() {
 install_binary() {
   info "Installing $TOOL_NAME v$VERSION for $PLATFORM..."
 
-  ARCHIVE_NAME="blurt-${PLATFORM}.tar.gz"
+  ARCHIVE_NAME="mouthpipe-${PLATFORM}.tar.gz"
   DOWNLOAD_URL="$BASE_URL/v$VERSION/$ARCHIVE_NAME"
 
   TMP_DIR=$(mktemp -d)
@@ -61,20 +61,20 @@ install_binary() {
 
   info "Downloading from $DOWNLOAD_URL..."
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DIR/blurt.tar.gz" || error "Download failed"
+    curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DIR/mouthpipe.tar.gz" || error "Download failed"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q "$DOWNLOAD_URL" -O "$TMP_DIR/blurt.tar.gz" || error "Download failed"
+    wget -q "$DOWNLOAD_URL" -O "$TMP_DIR/mouthpipe.tar.gz" || error "Download failed"
   else
     error "curl or wget is required"
   fi
 
-  tar -xzf "$TMP_DIR/blurt.tar.gz" -C "$TMP_DIR"
+  tar -xzf "$TMP_DIR/mouthpipe.tar.gz" -C "$TMP_DIR"
 
   mkdir -p "$INSTALL_DIR"
-  mv "$TMP_DIR/blurt" "$INSTALL_DIR/blurt"
-  chmod +x "$INSTALL_DIR/blurt"
+  mv "$TMP_DIR/mouthpipe" "$INSTALL_DIR/mouthpipe"
+  chmod +x "$INSTALL_DIR/mouthpipe"
 
-  info "Installed to $INSTALL_DIR/blurt"
+  info "Installed to $INSTALL_DIR/mouthpipe"
 
   if echo "$PATH" | tr ':' '\n' | grep -q "^${INSTALL_DIR}$"; then
     : # already in PATH
@@ -86,7 +86,7 @@ install_binary() {
 
 main() {
   echo "================================"
-  echo "  Blurt Installer"
+  echo "  Mouthpipe Installer"
   echo "================================"
   echo ""
 
@@ -98,13 +98,13 @@ main() {
   info "Installation complete!"
   echo ""
   echo "Quick start:"
-  echo "  blurt --help"
-  echo "  blurt          # hold right Cmd, speak, release"
+  echo "  mouthpipe --help"
+  echo "  mouthpipe          # hold right Cmd, speak, release"
   echo ""
   echo "Note: For Metal-accelerated transcription, build from source:"
-  echo "  cargo install --git https://codeberg.org/anuna/blurt-rust.git"
+  echo "  cargo install --git https://codeberg.org/anuna/mouthpipe.git"
   echo ""
-  echo "Documentation: https://codeberg.org/anuna/blurt-rust"
+  echo "Documentation: https://codeberg.org/anuna/mouthpipe"
 }
 
 main "$@"

@@ -1,10 +1,10 @@
 [package]
-name = "blurt"
+name = "mouthpipe"
 version = "0.1.0"
 edition = "2024"
 description = "On-device speech-to-text for macOS — hold a key, speak, release, text appears at cursor"
 license = "MIT"
-repository = "https://github.com/anuna-02/blurt"
+repository = "https://codeberg.org/anuna/mouthpipe"
 keywords = ["speech-to-text", "whisper", "macos", "dictation"]
 categories = ["command-line-utilities", "multimedia::audio"]
 

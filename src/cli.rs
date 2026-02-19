@@ -23,7 +23,7 @@ pub fn run() -> i32 {
 
     // Priority 1: --version anywhere in args
     if args.iter().any(|a| a == "--version") {
-        println!("blurt {}", env!("CARGO_PKG_VERSION"));
+        println!("mouthpipe {}", env!("CARGO_PKG_VERSION"));
         return 0;
     }
 
@@ -95,7 +95,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     // Verify macOS platform
     if std::env::consts::OS != "macos" {
         eprintln!(
-            "blurt requires macOS (uses pbcopy, osascript, and whisper.cpp for Apple Silicon)"
+            "mouthpipe requires macOS (uses pbcopy, osascript, and whisper.cpp for Apple Silicon)"
         );
         return 1;
     }
@@ -120,7 +120,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     if !keyboard::check_accessibility(true) {
         println!(
             "  {}",
-            "Waiting for Accessibility permission — grant it in the dialog, then restart blurt."
+            "Waiting for Accessibility permission — grant it in the dialog, then restart mouthpipe."
                 .with(theme.accent)
         );
         return 1;
@@ -143,7 +143,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         tui::Stats {
             total_words: log_stats.total_words,
             avg_wpm: log_stats.avg_wpm,
-            blurt_count: log_stats.count,
+            mouthpipe_count: log_stats.count,
             vocab_count: vocab_words.len(),
         },
         env!("CARGO_PKG_VERSION").to_string(),
@@ -460,21 +460,21 @@ fn show_help() {
     let theme = crate::config::theme("ocean");
     println!(
         "  {}",
-        "blurt — on-device speech-to-text for macOS"
+        "mouthpipe — on-device speech-to-text for macOS"
             .with(theme.accent)
             .attribute(Attribute::Bold)
     );
     println!();
     println!("  {}", "Usage:".attribute(Attribute::Bold));
-    println!("    blurt                      start listening (hold shortcut to record)");
-    println!("    blurt --key <key>          set shortcut key and start listening");
-    println!("                               examples: --key ctrl, --key cmd+shift");
-    println!("    blurt add <word/phrase>     add word to vocab for better recognition");
-    println!("    blurt rm <word/phrase>      remove word from vocab");
-    println!("    blurt vocab                 list vocab words");
-    println!("    blurt log [-n N]            show recent transcriptions (default 20)");
-    println!("    blurt help                  show this help");
-    println!("    blurt --version             show version");
+    println!("    mouthpipe                      start listening (hold shortcut to record)");
+    println!("    mouthpipe --key <key>          set shortcut key and start listening");
+    println!("                                   examples: --key ctrl, --key cmd+shift");
+    println!("    mouthpipe add <word/phrase>     add word to vocab for better recognition");
+    println!("    mouthpipe rm <word/phrase>      remove word from vocab");
+    println!("    mouthpipe vocab                 list vocab words");
+    println!("    mouthpipe log [-n N]            show recent transcriptions (default 20)");
+    println!("    mouthpipe help                  show this help");
+    println!("    mouthpipe --version             show version");
 }
 
 /// Shows recent transcriptions from the JSONL log.

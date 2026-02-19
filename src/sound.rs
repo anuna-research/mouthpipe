@@ -17,7 +17,7 @@ pub fn play_off() {
 }
 
 fn play_embedded(data: &[u8], filename: &str) {
-    let dir = std::env::temp_dir().join("blurt-sounds");
+    let dir = std::env::temp_dir().join("mouthpipe-sounds");
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn play_embedded_writes_temp_file() {
-        let temp_dir = std::env::temp_dir().join("blurt-sounds");
+        let temp_dir = std::env::temp_dir().join("mouthpipe-sounds");
         let _ = std::fs::create_dir_all(&temp_dir);
 
         play_embedded(ON_MP3, "test_on.mp3");
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn play_embedded_idempotent() {
-        let temp_dir = std::env::temp_dir().join("blurt-sounds");
+        let temp_dir = std::env::temp_dir().join("mouthpipe-sounds");
         let _ = std::fs::create_dir_all(&temp_dir);
 
         // Write twice — should not fail

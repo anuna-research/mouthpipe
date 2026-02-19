@@ -22,8 +22,8 @@ steps:
         cd -
         cargo build --release --target aarch64-apple-darwin
         mkdir -p dist
-        cp target/aarch64-apple-darwin/release/blurt dist/blurt
-        cd dist && tar czf blurt-macos-arm64.tar.gz blurt && rm blurt && cd ..
+        cp target/aarch64-apple-darwin/release/mouthpipe dist/mouthpipe
+        cd dist && tar czf mouthpipe-macos-arm64.tar.gz mouthpipe && rm mouthpipe && cd ..
 
   - name: build-macos-x86_64
     image: rust:1-bookworm
@@ -44,8 +44,8 @@ steps:
         cd -
         cargo build --release --target x86_64-apple-darwin
         mkdir -p dist
-        cp target/x86_64-apple-darwin/release/blurt dist/blurt
-        cd dist && tar czf blurt-macos-x86_64.tar.gz blurt && rm blurt && cd ..
+        cp target/x86_64-apple-darwin/release/mouthpipe dist/mouthpipe
+        cd dist && tar czf mouthpipe-macos-x86_64.tar.gz mouthpipe && rm mouthpipe && cd ..
 
   - name: create-metadata
     image: alpine:3
@@ -54,7 +54,7 @@ steps:
         cat > dist/version.json << EOF
         {
           "version": "${CI_COMMIT_TAG#v}",
-          "download_url": "https://files.anuna.io/blurt/${CI_COMMIT_TAG}"
+          "download_url": "https://files.anuna.io/mouthpipe/${CI_COMMIT_TAG}"
         }
         EOF
       - cp install.sh dist/install.sh
@@ -73,12 +73,12 @@ steps:
       - export AWS_DEFAULT_REGION=auto
       - export R2_ENDPOINT="https://$${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
       - export BUCKET="anuna-files"
-      - export PROJECT="blurt"
+      - export PROJECT="mouthpipe"
 
       # Upload versioned release
       - echo "Uploading to $${PROJECT}/$${CI_COMMIT_TAG}/..."
       - |
-        for file in dist/blurt-*.tar.gz dist/version.json dist/install.sh; do
+        for file in dist/mouthpipe-*.tar.gz dist/version.json dist/install.sh; do
           if [ -f "$$file" ]; then
             filename=$$(basename "$$file")
             aws s3 cp "$$file" "s3://$${BUCKET}/$${PROJECT}/$${CI_COMMIT_TAG}/$$filename" \
@@ -90,7 +90,7 @@ steps:
       # Upload to latest/
       - echo "Uploading to $${PROJECT}/latest/..."
       - |
-        for file in dist/blurt-*.tar.gz dist/version.json dist/install.sh; do
+        for file in dist/mouthpipe-*.tar.gz dist/version.json dist/install.sh; do
           if [ -f "$$file" ]; then
             filename=$$(basename "$$file")
             aws s3 cp "$$file" "s3://$${BUCKET}/$${PROJECT}/latest/$$filename" \

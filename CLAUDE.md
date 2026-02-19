@@ -1,8 +1,8 @@
-# CLAUDE.md — blurt (Rust)
+# CLAUDE.md — mouthpipe (Rust)
 
 ## Project Overview
 
-Blurt is an on-device speech-to-text tool for macOS Apple Silicon. Hold right ⌘, speak, release — transcribed text is pasted at cursor. This is a Rust port of the Python version, targeting a single static binary with native performance via whisper.cpp.
+Mouthpipe is an on-device speech-to-text tool for macOS Apple Silicon. Hold right ⌘, speak, release — transcribed text is pasted at cursor. This is a Rust port of the Python version, targeting a single static binary with native performance via whisper.cpp.
 
 See `docs/SPEC-001.md` for the full specification.
 
@@ -26,14 +26,14 @@ cargo fmt --check        # format check
 - **hound** — WAV file I/O (16-bit PCM)
 - **clap** — CLI argument parsing (derive API)
 - **serde/serde_json** — JSONL log serialization
-- **dirs** — `~/.blurt/` path resolution
+- **dirs** — `~/.mouthpipe/` path resolution
 - **chrono** — UTC timestamps for logs and filenames
 
 ## Key Conventions
 
 - **macOS-only**: uses `pbcopy`, `pbpaste`, `osascript`, `afplay` via subprocess
-- **Data dir**: `~/.blurt/` — contains `blurts.jsonl`, `audio/`, `vocab.txt`, `models/`
-- **Model**: `~/.blurt/models/ggml-large-v3-turbo.bin` (whisper.cpp GGML format)
+- **Data dir**: `~/.mouthpipe/` — contains `mouthpipes.jsonl`, `audio/`, `vocab.txt`, `models/`
+- **Model**: `~/.mouthpipe/models/ggml-large-v3-turbo.bin` (whisper.cpp GGML format)
 - **Audio format**: 16kHz mono, f32 in memory, 16-bit PCM WAV on disk
 - **Data compatibility**: all file formats (JSONL, WAV, vocab.txt) must be byte-compatible with the Python version
 - **Two mutexes**: main lock (recording state) and model lock (whisper model). Never hold both simultaneously.

@@ -97,7 +97,7 @@ pub fn show_vocab() {
     if words.is_empty() {
         println!(
             "{}",
-            "No vocab words yet. Add with: blurt add <word>".with(theme.dim)
+            "No vocab words yet. Add with: mouthpipe add <word>".with(theme.dim)
         );
         return;
     }
@@ -129,7 +129,7 @@ mod tests {
 
     fn temp_vocab_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir()
-            .join("blurt_test_vocab")
+            .join("mouthpipe_test_vocab")
             .join(name)
             .join("vocab.txt")
     }

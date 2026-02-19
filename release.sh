@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# Blurt Release Script
+# Mouthpipe Release Script
 # Usage: ./release.sh [version]
 # Example: ./release.sh 0.2.0
 
@@ -77,5 +77,5 @@ info "Release $TAG published!"
 echo ""
 echo "Woodpecker release pipeline triggered."
 echo "Release will be available at:"
-echo "  https://files.anuna.io/blurt/$TAG/"
-echo "  https://files.anuna.io/blurt/latest/"
+echo "  https://files.anuna.io/mouthpipe/$TAG/"
+echo "  https://files.anuna.io/mouthpipe/latest/"
