@@ -1,4 +1,5 @@
 mod audio;
+mod audio_source;
 mod cli;
 mod clipboard;
 mod config;
