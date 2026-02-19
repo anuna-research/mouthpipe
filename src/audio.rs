@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Stream, StreamConfig};
 
+use crate::audio_source::AudioSource;
 use crate::config::{CHANNELS, SAMPLE_RATE};
 
 // REQ-004, REQ-005: Audio Capture
@@ -208,6 +209,35 @@ pub const MIN_DURATION_SECS: f64 = 0.5;
 
 /// RMS threshold below which audio is considered silence.
 pub const SILENCE_RMS_THRESHOLD: f32 = 0.003;
+
+/// Enumerates available audio input devices (REQ-020).
+///
+/// Returns a list of `AudioSource` entries with `DefaultInput` always first,
+/// followed by each named input device reported by cpal. Devices with empty
+/// names are filtered out. The list is built fresh on each call (no caching).
+pub fn enumerate_input_devices() -> Vec<AudioSource> {
+    let mut sources = vec![AudioSource::DefaultInput];
+
+    let host = cpal::default_host();
+    if let Ok(devices) = host.input_devices() {
+        for device in devices {
+            let name = match device.description() {
+                Ok(desc) => desc.name().trim().to_string(),
+                Err(_) => continue,
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let device_id = match device.id() {
+                Ok(id) => id.to_string(),
+                Err(_) => continue,
+            };
+            sources.push(AudioSource::InputDevice { name, device_id });
+        }
+    }
+
+    sources
+}
 
 #[cfg(test)]
 mod tests {
@@ -436,6 +466,37 @@ mod tests {
     #[test]
     fn rms_of_single_sample() {
         assert_eq!(rms_energy(&[0.5]), 0.5);
+    }
+
+    // TEST-005: MIN_DURATION_SECS boundary
+
+    // TEST-020: Input device enumeration
+
+    #[test]
+    fn enumerate_always_starts_with_default() {
+        let sources = enumerate_input_devices();
+        assert!(!sources.is_empty());
+        assert_eq!(sources[0], AudioSource::DefaultInput);
+    }
+
+    #[test]
+    fn enumerate_has_no_empty_names() {
+        let sources = enumerate_input_devices();
+        for source in &sources {
+            if let AudioSource::InputDevice { name, device_id } = source {
+                assert!(!name.is_empty(), "device name must not be empty");
+                assert!(!device_id.is_empty(), "device_id must not be empty");
+            }
+        }
+    }
+
+    #[test]
+    fn enumerate_returns_fresh_results() {
+        // Two consecutive calls should both succeed and start with DefaultInput
+        let first = enumerate_input_devices();
+        let second = enumerate_input_devices();
+        assert_eq!(first[0], AudioSource::DefaultInput);
+        assert_eq!(second[0], AudioSource::DefaultInput);
     }
 
     // TEST-005: MIN_DURATION_SECS boundary
