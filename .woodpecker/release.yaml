@@ -1,0 +1,110 @@
+when:
+  - event: tag
+    branch: main
+
+steps:
+  - name: build-macos-arm64
+    image: rust:1-bookworm
+    commands:
+      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev
+      - rustup target add aarch64-apple-darwin
+      - |
+        [ -d /tmp/osxcross ] || git clone https://github.com/tpoechtrager/osxcross /tmp/osxcross
+        cd /tmp/osxcross
+        curl -fsSL https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz -o tarballs/MacOSX14.5.sdk.tar.xz
+        UNATTENDED=1 ./build.sh
+        export PATH="/tmp/osxcross/target/bin:$PATH"
+        export CC_aarch64_apple_darwin=aarch64-apple-darwin23.5-clang
+        export CXX_aarch64_apple_darwin=aarch64-apple-darwin23.5-clang++
+        export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=aarch64-apple-darwin23.5-clang
+        export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
+        export GGML_METAL=OFF
+        cd -
+        cargo build --release --target aarch64-apple-darwin
+        mkdir -p dist
+        cp target/aarch64-apple-darwin/release/blurt dist/blurt
+        cd dist && tar czf blurt-macos-arm64.tar.gz blurt && rm blurt && cd ..
+
+  - name: build-macos-x86_64
+    image: rust:1-bookworm
+    commands:
+      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev
+      - rustup target add x86_64-apple-darwin
+      - |
+        [ -d /tmp/osxcross ] || git clone https://github.com/tpoechtrager/osxcross /tmp/osxcross
+        cd /tmp/osxcross
+        curl -fsSL https://github.com/joseluisq/macosx-sdks/releases/download/14.5/MacOSX14.5.sdk.tar.xz -o tarballs/MacOSX14.5.sdk.tar.xz
+        UNATTENDED=1 ./build.sh
+        export PATH="/tmp/osxcross/target/bin:$PATH"
+        export CC_x86_64_apple_darwin=x86_64-apple-darwin23.5-clang
+        export CXX_x86_64_apple_darwin=x86_64-apple-darwin23.5-clang++
+        export CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=x86_64-apple-darwin23.5-clang
+        export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
+        export GGML_METAL=OFF
+        cd -
+        cargo build --release --target x86_64-apple-darwin
+        mkdir -p dist
+        cp target/x86_64-apple-darwin/release/blurt dist/blurt
+        cd dist && tar czf blurt-macos-x86_64.tar.gz blurt && rm blurt && cd ..
+
+  - name: create-metadata
+    image: alpine:3
+    commands:
+      - |
+        cat > dist/version.json << EOF
+        {
+          "version": "${CI_COMMIT_TAG#v}",
+          "download_url": "https://files.anuna.io/blurt/${CI_COMMIT_TAG}"
+        }
+        EOF
+      - cp install.sh dist/install.sh
+      - ls -la dist/
+
+  - name: upload-to-cloudflare-r2
+    image: amazon/aws-cli:2.15.0
+    environment:
+      AWS_ACCESS_KEY_ID:
+        from_secret: cf_r2_access_key_id
+      AWS_SECRET_ACCESS_KEY:
+        from_secret: cf_r2_secret_access_key
+      CF_ACCOUNT_ID:
+        from_secret: cf_account_id
+    commands:
+      - export AWS_DEFAULT_REGION=auto
+      - export R2_ENDPOINT="https://$${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+      - export BUCKET="anuna-files"
+      - export PROJECT="blurt"
+
+      # Upload versioned release
+      - echo "Uploading to $${PROJECT}/$${CI_COMMIT_TAG}/..."
+      - |
+        for file in dist/blurt-*.tar.gz dist/version.json dist/install.sh; do
+          if [ -f "$$file" ]; then
+            filename=$$(basename "$$file")
+            aws s3 cp "$$file" "s3://$${BUCKET}/$${PROJECT}/$${CI_COMMIT_TAG}/$$filename" \
+              --endpoint-url "$$R2_ENDPOINT"
+            echo "Uploaded: $$filename"
+          fi
+        done
+
+      # Upload to latest/
+      - echo "Uploading to $${PROJECT}/latest/..."
+      - |
+        for file in dist/blurt-*.tar.gz dist/version.json dist/install.sh; do
+          if [ -f "$$file" ]; then
+            filename=$$(basename "$$file")
+            aws s3 cp "$$file" "s3://$${BUCKET}/$${PROJECT}/latest/$$filename" \
+              --endpoint-url "$$R2_ENDPOINT"
+            echo "Uploaded to latest: $$filename"
+          fi
+        done
+
+      # List uploaded files
+      - echo "Files in $${PROJECT}/$${CI_COMMIT_TAG}:"
+      - aws s3 ls "s3://$${BUCKET}/$${PROJECT}/$${CI_COMMIT_TAG}/" --endpoint-url "$$R2_ENDPOINT"
+      - echo "Files in $${PROJECT}/latest:"
+      - aws s3 ls "s3://$${BUCKET}/$${PROJECT}/latest/" --endpoint-url "$$R2_ENDPOINT"
+      - echo ""
+      - echo "Release available at:"
+      - echo "  https://files.anuna.io/$${PROJECT}/$${CI_COMMIT_TAG}/"
+      - echo "  https://files.anuna.io/$${PROJECT}/latest/"
