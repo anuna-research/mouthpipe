@@ -11,7 +11,7 @@ use crate::config;
 use crate::keyboard;
 use crate::logging;
 use crate::sound;
-use crate::tui::{self, AppEvent, RingNav, Status};
+use crate::tui::{self, AppEvent, Status};
 use crate::vocab;
 use crate::wav;
 use crate::whisper::{self, WhisperModel};
@@ -163,7 +163,6 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     // Shared state for recording
     let recorder = Arc::new(Mutex::new(AudioRecorder::new()));
     let audio_buf = recorder.lock().unwrap().buffer_ref();
-    let ring_active = Arc::new(AtomicBool::new(false));
     let popup_active = Arc::new(AtomicBool::new(false));
     let output_mode = Arc::new(AtomicU8::new(
         config::load_behaviour(&config::behaviour_path()) as u8,
@@ -185,7 +184,6 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         tx.clone(),
         Arc::clone(&recorder),
         Arc::clone(&model),
-        Arc::clone(&ring_active),
         Arc::clone(&popup_active),
         Arc::clone(&output_mode),
         Arc::clone(&total_words),
@@ -225,13 +223,11 @@ fn spawn_model_loader(model: Arc<WhisperModel>, tx: Sender<AppEvent>) {
 }
 
 /// Spawns the keyboard listener on a background thread.
-#[allow(clippy::too_many_arguments)]
 fn spawn_keyboard_listener(
     shortcut: Arc<Mutex<std::collections::HashSet<String>>>,
     tx: Sender<AppEvent>,
     recorder: Arc<Mutex<AudioRecorder>>,
     model: Arc<WhisperModel>,
-    ring_active: Arc<AtomicBool>,
     popup_active: Arc<AtomicBool>,
     output_mode: Arc<AtomicU8>,
     total_words: Arc<AtomicU64>,
@@ -242,15 +238,15 @@ fn spawn_keyboard_listener(
             let on_press = {
                 let recorder = Arc::clone(&recorder);
                 let model = Arc::clone(&model);
-                let ring_active = Arc::clone(&ring_active);
+                let popup_active = Arc::clone(&popup_active);
                 let tx = tx.clone();
                 move || {
                     let recorder = Arc::clone(&recorder);
                     let model = Arc::clone(&model);
-                    let ring_active = Arc::clone(&ring_active);
+                    let popup_active = Arc::clone(&popup_active);
                     let tx = tx.clone();
                     std::thread::spawn(move || {
-                        start_recording(&recorder, &model, &ring_active, &tx);
+                        start_recording(&recorder, &model, &popup_active, &tx);
                     });
                 }
             };
@@ -273,81 +269,13 @@ fn spawn_keyboard_listener(
                 }
             };
 
-            let on_double_tap = {
-                let ring_active = Arc::clone(&ring_active);
-                let popup_active = Arc::clone(&popup_active);
-                let recorder = Arc::clone(&recorder);
-                let tx = tx.clone();
-                move || {
-                    // Skip if a popup is active
-                    if popup_active.load(Ordering::SeqCst) {
-                        return;
-                    }
-
-                    // Activate ring buffer and cancel recording
-                    {
-                        let mut rec = recorder.lock().unwrap();
-                        ring_active.store(true, Ordering::SeqCst);
-                        if rec.is_recording() {
-                            rec.stop();
-                        }
-                    }
-
-                    // Load entries and send ring data via event
-                    let entries = logging::read_entries(&config::jsonl_path());
-                    if entries.is_empty() {
-                        ring_active.store(false, Ordering::SeqCst);
-                        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
-                        return;
-                    }
-                    let texts: Vec<String> = entries.iter().rev().map(|e| e.text.clone()).collect();
-                    let _ = tx.send(AppEvent::RingOpen(texts));
-                }
-            };
+            let on_double_tap = || {};
 
             let on_key = {
-                let ring_active = Arc::clone(&ring_active);
                 let popup_active = Arc::clone(&popup_active);
-                let shortcut = Arc::clone(&shortcut);
-                let tx = tx.clone();
-                move |key: &str, is_press: bool| -> bool {
+                move |_key: &str, _is_press: bool| -> bool {
                     // Consume all keys while a TUI popup is open
-                    if popup_active.load(Ordering::SeqCst) {
-                        return true;
-                    }
-
-                    if !ring_active.load(Ordering::SeqCst) {
-                        return false;
-                    }
-                    if !is_press {
-                        return true;
-                    }
-                    if shortcut.lock().unwrap().contains(key) {
-                        ring_active.store(false, Ordering::SeqCst);
-                        let _ = tx.send(AppEvent::RingKey(RingNav::Escape));
-                        return true;
-                    }
-                    match key {
-                        "uparrow" => {
-                            let _ = tx.send(AppEvent::RingKey(RingNav::Up));
-                            true
-                        }
-                        "downarrow" => {
-                            let _ = tx.send(AppEvent::RingKey(RingNav::Down));
-                            true
-                        }
-                        "return" => {
-                            ring_active.store(false, Ordering::SeqCst);
-                            let _ = tx.send(AppEvent::RingKey(RingNav::Enter));
-                            true
-                        }
-                        "escape" => {
-                            ring_active.store(false, Ordering::SeqCst);
-                            let _ = tx.send(AppEvent::RingKey(RingNav::Escape));
-                            true
-                        }
-                        _ => true,
-                    }
+                    popup_active.load(Ordering::SeqCst)
                 }
             };
 
@@ -367,14 +295,14 @@ const PRESS_CONFIRM_MS: u64 = 600;
 fn start_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
     model: &Arc<WhisperModel>,
-    ring_active: &Arc<AtomicBool>,
+    popup_active: &Arc<AtomicBool>,
     tx: &Sender<AppEvent>,
 ) {
     {
         let mut rec = recorder.lock().unwrap();
 
-        // Bail out if model not loaded, ring buffer active, or already recording
-        if rec.is_recording() || ring_active.load(Ordering::SeqCst) || !model.is_loaded() {
+        // Bail out if model not loaded, popup active, or already recording
+        if rec.is_recording() || popup_active.load(Ordering::SeqCst) || !model.is_loaded() {
             return;
         }
 
@@ -385,15 +313,15 @@ fn start_recording(
     }
     // Recorder lock released — audio is now being captured.
 
-    // Delay sound + spinner so short taps (during double-tap) are invisible.
+    // Delay sound + spinner so short taps are invisible.
     let recorder = Arc::clone(recorder);
-    let ring_active = Arc::clone(ring_active);
+    let popup_active = Arc::clone(popup_active);
     let tx = tx.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(PRESS_CONFIRM_MS));
 
         let rec = recorder.lock().unwrap();
-        if !rec.is_recording() || ring_active.load(Ordering::SeqCst) {
+        if !rec.is_recording() || popup_active.load(Ordering::SeqCst) {
             return;
         }
         drop(rec);

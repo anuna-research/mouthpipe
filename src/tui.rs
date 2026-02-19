@@ -19,6 +19,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
 
 use crate::audio::AudioBuffer;
 use crate::config::{self, OutputMode, Theme};
+use crate::logging;
 use crate::ring::RingState;
 
 // REQ-015: Terminal UI (ratatui)
@@ -71,10 +72,6 @@ pub enum AppEvent {
     Transcription { text: String, latency_ms: u64 },
     /// Error message.
     Error(String),
-    /// Double-tap — activate ring buffer with loaded entries.
-    RingOpen(Vec<String>),
-    /// Navigation within ring buffer popup.
-    RingKey(RingNav),
     /// Quit the application.
     Quit,
 }
@@ -86,14 +83,6 @@ pub enum Status {
     Ready,
     Listening,
     Transcribing,
-}
-
-/// Ring buffer navigation commands.
-pub enum RingNav {
-    Up,
-    Down,
-    Enter,
-    Escape,
 }
 
 /// State for the shortcut setter popup.
@@ -306,7 +295,31 @@ pub fn run_app(
                 return 0;
             }
 
-            if app.shortcut_setter.is_some() {
+            if app.ring.is_some() {
+                match key.code {
+                    KeyCode::Up => {
+                        app.ring.as_mut().unwrap().up();
+                    }
+                    KeyCode::Down => {
+                        app.ring.as_mut().unwrap().down();
+                    }
+                    KeyCode::Enter => {
+                        if let Some(ref ring) = app.ring
+                            && let Some(text) = ring.selected_text()
+                        {
+                            let _ = crate::clipboard::copy_text(text);
+                            app.ring_copied = Some(text.to_string());
+                        }
+                        app.ring = None;
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    KeyCode::Esc => {
+                        app.ring = None;
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
+            } else if app.shortcut_setter.is_some() {
                 match key.code {
                     KeyCode::Up => {
                         app.shortcut_setter.as_mut().unwrap().up();
@@ -457,6 +470,15 @@ pub fn run_app(
                         app.behaviour_popup = Some(BehaviourPopupState { selected, current });
                         popup_active.store(true, Ordering::SeqCst);
                     }
+                    KeyCode::Char('h') => {
+                        let entries = logging::read_entries(&config::jsonl_path());
+                        if !entries.is_empty() {
+                            let texts: Vec<String> =
+                                entries.iter().rev().map(|e| e.text.clone()).collect();
+                            app.ring = Some(RingState::new(texts));
+                            popup_active.store(true, Ordering::SeqCst);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -500,37 +522,6 @@ pub fn run_app(
                     AppEvent::Error(msg) => {
                         app.error = Some(msg);
                         app.status = Status::Ready;
-                    }
-                    AppEvent::RingOpen(entries) => {
-                        app.ring = Some(RingState::new(entries));
-                    }
-                    AppEvent::RingKey(nav) => {
-                        let should_close = if let Some(ref mut ring) = app.ring {
-                            match nav {
-                                RingNav::Up => {
-                                    ring.up();
-                                    false
-                                }
-                                RingNav::Down => {
-                                    ring.down();
-                                    false
-                                }
-                                RingNav::Enter => {
-                                    // Copy selected and close
-                                    if let Some(text) = ring.selected_text() {
-                                        let _ = crate::clipboard::copy_text(text);
-                                        app.ring_copied = Some(text.to_string());
-                                    }
-                                    true
-                                }
-                                RingNav::Escape => true,
-                            }
-                        } else {
-                            false
-                        };
-                        if should_close {
-                            app.ring = None;
-                        }
                     }
                     AppEvent::Quit => {
                         restore_terminal(&mut terminal);
@@ -621,7 +612,7 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
     {
         "  ctrl+c quit"
     } else {
-        "  ctrl+c quit • s shortcut • v vocab • b behaviour • hold to record • double-tap history"
+        "  ctrl+c quit • s shortcut • v vocab • b behaviour • h history • hold to record"
     };
     let footer = Line::from(vec![Span::styled(footer_text, Style::default().fg(dim))]);
     f.render_widget(Paragraph::new(footer), chunks[8]);
