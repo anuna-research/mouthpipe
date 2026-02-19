@@ -135,6 +135,10 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     }
     .to_string();
 
+    // Load persisted audio source
+    let audio_source = config::load_audio_source(&config::audio_source_path());
+    let audio_source_display = audio_source.to_string();
+
     // Create the app state
     let app = tui::App::new(
         theme,
@@ -148,6 +152,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         },
         env!("CARGO_PKG_VERSION").to_string(),
         behaviour_display,
+        audio_source_display,
     );
 
     // Create event channel
@@ -161,8 +166,6 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     spawn_model_loader(Arc::clone(&model), tx.clone());
 
     // Shared state for recording
-    // Load persisted audio source, fall back to default input
-    let audio_source = config::load_audio_source(&config::audio_source_path());
     let recorder = Arc::new(Mutex::new(AudioRecorder::new(audio_source)));
     let audio_buf = recorder.lock().unwrap().buffer_ref();
     let popup_active = Arc::new(AtomicBool::new(false));
@@ -192,7 +195,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     );
 
     // Run ratatui app on main thread (blocks)
-    tui::run_app(app, rx, audio_buf, popup_active, output_mode, shortcut)
+    tui::run_app(app, rx, audio_buf, popup_active, output_mode, shortcut, recorder)
 }
 
 /// Spawns a tick timer that sends AppEvent::Tick every 80ms.

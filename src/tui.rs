@@ -242,6 +242,7 @@ pub struct App {
     pub version: String,
     pub waveform: Vec<f32>,
     pub behaviour_display: String,
+    pub audio_source_display: String,
     pub shortcut_setter: Option<ShortcutSetterState>,
     pub vocab_popup: Option<VocabPopupState>,
     pub behaviour_popup: Option<BehaviourPopupState>,
@@ -258,6 +259,7 @@ impl App {
         stats: Stats,
         version: String,
         behaviour_display: String,
+        audio_source_display: String,
     ) -> Self {
         Self {
             status: Status::Loading,
@@ -272,6 +274,7 @@ impl App {
             version,
             waveform: Vec::new(),
             behaviour_display,
+            audio_source_display,
             shortcut_setter: None,
             vocab_popup: None,
             behaviour_popup: None,
@@ -323,6 +326,7 @@ pub fn run_app(
     popup_active: Arc<AtomicBool>,
     output_mode: Arc<AtomicU8>,
     shortcut: Arc<Mutex<HashSet<String>>>,
+    recorder: Arc<Mutex<crate::audio::AudioRecorder>>,
 ) -> i32 {
     let mut terminal = match setup_terminal() {
         Ok(t) => t,
@@ -507,6 +511,8 @@ pub fn run_app(
                         if let Some(source) = popup.selected_source().cloned() {
                             config::save_audio_source(&config::audio_source_path(), &source);
                             let label = source.to_string();
+                            recorder.lock().unwrap().set_source(source);
+                            app.audio_source_display = label.clone();
                             app.status_msg = Some(format!("audio source set — {label}"));
                         }
                         popup_active.store(false, Ordering::SeqCst);
@@ -718,6 +724,8 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::styled(&app.shortcut_display, Style::default().fg(accent)),
         Span::styled(" • ", Style::default().fg(dim)),
         Span::styled(&app.behaviour_display, Style::default().fg(dim)),
+        Span::styled(" • ", Style::default().fg(dim)),
+        Span::styled(&app.audio_source_display, Style::default().fg(dim)),
         Span::styled(" • ", Style::default().fg(dim)),
         Span::styled(&app.model_name, Style::default().fg(dim)),
     ]);
@@ -1720,6 +1728,7 @@ mod tests {
             },
             "0.1.0".to_string(),
             "Paste at cursor".to_string(),
+            "Default input".to_string(),
         );
         assert_eq!(app.status, Status::Loading);
         assert_eq!(app.spinner_frame, 0);
@@ -1728,6 +1737,7 @@ mod tests {
         assert!(app.error.is_none());
         assert!(app.waveform.is_empty());
         assert!(app.shortcut_setter.is_none());
+        assert_eq!(app.audio_source_display, "Default input");
         assert!(app.vocab_popup.is_none());
         assert!(app.behaviour_popup.is_none());
         assert!(app.audio_source_popup.is_none());
