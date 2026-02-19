@@ -359,3 +359,16 @@
   (given completed-permission-handling)
   (given spawn-result-v1-permission-handling-by-claude)
 )
+
+(claims agent:claude
+  :at "2026-02-19T04:45:00Z"
+  (given claim-v1-audio-source-tests-by-claude)
+  (normally r-cl-state-v1-audio-source-tests-by-claude claim-v1-audio-source-tests-by-claude state-claimed-v1-audio-source-tests-by-claude)
+  (normally r-cl-chain-v1-audio-source-tests-by-claude state-claimed-v1-audio-source-tests-by-claude claimed-audio-source-tests)
+)
+
+(claims agent:claude
+  :at "2026-02-19T05:00:00Z"
+  (given completed-audio-source-tests)
+  (given spawn-result-v1-audio-source-tests-by-claude)
+)
