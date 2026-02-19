@@ -6,6 +6,7 @@ mod config;
 mod keyboard;
 mod logging;
 mod ring;
+mod screen_capture;
 mod sound;
 mod tui;
 mod vocab;
