@@ -18,6 +18,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
 
 use crate::audio::AudioBuffer;
+use crate::audio_source::{AudioSource, AudioSourceItem};
 use crate::config::{self, OutputMode, Theme};
 use crate::logging;
 use crate::ring::RingState;
@@ -148,6 +149,53 @@ impl BehaviourPopupState {
     }
 }
 
+/// State for the audio source popup.
+pub struct AudioSourcePopupState {
+    pub items: Vec<AudioSourceItem>,
+    pub selected: usize,
+    pub current: AudioSource,
+}
+
+impl AudioSourcePopupState {
+    /// Move selection up, skipping SectionHeader items.
+    pub fn up(&mut self) {
+        let mut next = self.selected;
+        loop {
+            if next == 0 {
+                return;
+            }
+            next -= 1;
+            if matches!(self.items[next], AudioSourceItem::Source(_)) {
+                self.selected = next;
+                return;
+            }
+        }
+    }
+
+    /// Move selection down, skipping SectionHeader items.
+    pub fn down(&mut self) {
+        let mut next = self.selected;
+        loop {
+            if next + 1 >= self.items.len() {
+                return;
+            }
+            next += 1;
+            if matches!(self.items[next], AudioSourceItem::Source(_)) {
+                self.selected = next;
+                return;
+            }
+        }
+    }
+
+    /// Returns the currently selected AudioSource, if any.
+    pub fn selected_source(&self) -> Option<&AudioSource> {
+        match &self.items[self.selected] {
+            AudioSourceItem::Source(s) => Some(s),
+            AudioSourceItem::SectionHeader(_) => None,
+        }
+    }
+}
+
 /// Behaviour options for the popup.
 const BEHAVIOUR_OPTIONS: [(&str, OutputMode); 3] = [
     ("Paste at cursor", OutputMode::PasteAtCursor),
@@ -197,6 +245,7 @@ pub struct App {
     pub shortcut_setter: Option<ShortcutSetterState>,
     pub vocab_popup: Option<VocabPopupState>,
     pub behaviour_popup: Option<BehaviourPopupState>,
+    pub audio_source_popup: Option<AudioSourcePopupState>,
     theme: Theme,
 }
 
@@ -226,6 +275,7 @@ impl App {
             shortcut_setter: None,
             vocab_popup: None,
             behaviour_popup: None,
+            audio_source_popup: None,
             theme,
         }
     }
@@ -444,6 +494,29 @@ pub fn run_app(
                     }
                     _ => {}
                 }
+            } else if app.audio_source_popup.is_some() {
+                match key.code {
+                    KeyCode::Up => {
+                        app.audio_source_popup.as_mut().unwrap().up();
+                    }
+                    KeyCode::Down => {
+                        app.audio_source_popup.as_mut().unwrap().down();
+                    }
+                    KeyCode::Enter => {
+                        let popup = app.audio_source_popup.take().unwrap();
+                        if let Some(source) = popup.selected_source().cloned() {
+                            config::save_audio_source(&config::audio_source_path(), &source);
+                            let label = source.to_string();
+                            app.status_msg = Some(format!("audio source set — {label}"));
+                        }
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    KeyCode::Esc => {
+                        app.audio_source_popup = None;
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
             } else if app.status == Status::Ready && app.ring.is_none() {
                 match key.code {
                     KeyCode::Char('s') => {
@@ -486,6 +559,47 @@ pub fn run_app(
                             .position(|(_, m)| *m == current)
                             .unwrap_or(0);
                         app.behaviour_popup = Some(BehaviourPopupState { selected, current });
+                        popup_active.store(true, Ordering::SeqCst);
+                    }
+                    KeyCode::Char('a') => {
+                        let current = config::load_audio_source(&config::audio_source_path());
+                        let mut items: Vec<AudioSourceItem> = Vec::new();
+
+                        // INPUT DEVICES section
+                        items.push(AudioSourceItem::SectionHeader("INPUT DEVICES".to_string()));
+                        for source in crate::audio::enumerate_input_devices() {
+                            items.push(AudioSourceItem::Source(source));
+                        }
+
+                        // APPLICATION AUDIO section (macOS 13+ only)
+                        let app_sources = crate::screen_capture::enumerate_app_audio_sources();
+                        if !app_sources.is_empty() {
+                            items.push(AudioSourceItem::SectionHeader(
+                                "APPLICATION AUDIO".to_string(),
+                            ));
+                            for source in app_sources {
+                                items.push(AudioSourceItem::Source(source));
+                            }
+                        }
+
+                        // Find the index of the current source, defaulting to first selectable item
+                        let selected = items
+                            .iter()
+                            .position(
+                                |item| matches!(item, AudioSourceItem::Source(s) if *s == current),
+                            )
+                            .or_else(|| {
+                                items
+                                    .iter()
+                                    .position(|item| matches!(item, AudioSourceItem::Source(_)))
+                            })
+                            .unwrap_or(0);
+
+                        app.audio_source_popup = Some(AudioSourcePopupState {
+                            items,
+                            selected,
+                            current,
+                        });
                         popup_active.store(true, Ordering::SeqCst);
                     }
                     KeyCode::Char('h') => {
@@ -627,10 +741,11 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
     let footer_text = if app.shortcut_setter.is_some()
         || app.vocab_popup.is_some()
         || app.behaviour_popup.is_some()
+        || app.audio_source_popup.is_some()
     {
         "  ctrl+c quit"
     } else {
-        "  ctrl+c quit • s shortcut • v vocab • b behaviour • h history • hold to record"
+        "  ctrl+c quit • s shortcut • v vocab • b behaviour • a audio • h history • hold to record"
     };
     let footer = Line::from(vec![Span::styled(footer_text, Style::default().fg(dim))]);
     f.render_widget(Paragraph::new(footer), chunks[8]);
@@ -653,6 +768,11 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
     // --- Behaviour popup overlay ---
     if let Some(ref behaviour) = app.behaviour_popup {
         draw_behaviour_popup(f, area, behaviour, accent, dim, border, ok);
+    }
+
+    // --- Audio source popup overlay ---
+    if let Some(ref audio_source) = app.audio_source_popup {
+        draw_audio_source_popup(f, area, audio_source, accent, dim, border, ok);
     }
 }
 
@@ -1184,6 +1304,88 @@ fn draw_behaviour_popup(
     f.render_widget(hint, inner_chunks[1]);
 }
 
+/// Draws the audio source popup as a centered overlay.
+fn draw_audio_source_popup(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    state: &AudioSourcePopupState,
+    accent: Color,
+    dim: Color,
+    border: Color,
+    ok: Color,
+) {
+    let popup_width = 50u16.min(area.width.saturating_sub(4));
+    let item_count = state.items.len();
+    let popup_height = (item_count as u16 + 4).min(area.height.saturating_sub(2)); // items + border*2 + hint + title
+    let popup_area = centered_rect(popup_width, popup_height, area);
+
+    f.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .title(" audio source ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(popup_area);
+    f.render_widget(block, popup_area);
+
+    let inner_chunks = Layout::vertical([
+        Constraint::Min(1),    // items
+        Constraint::Length(1), // hint
+    ])
+    .split(inner);
+
+    let items: Vec<ListItem> = state
+        .items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| match item {
+            AudioSourceItem::SectionHeader(label) => {
+                let line = Line::from(vec![
+                    Span::raw(" "),
+                    Span::styled(label.as_str(), Style::default().fg(dim)),
+                ]);
+                ListItem::new(line)
+            }
+            AudioSourceItem::Source(source) => {
+                let is_selected = i == state.selected;
+                let is_current = *source == state.current;
+                let label = source.to_string();
+                let check = if is_current { " \u{2713}" } else { "" };
+
+                if is_selected {
+                    let line = Line::from(vec![
+                        Span::styled(
+                            " > ",
+                            Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(format!("{label}{check}")),
+                    ]);
+                    ListItem::new(line)
+                } else {
+                    let mut spans = vec![Span::raw("   ")];
+                    if is_current {
+                        spans.push(Span::styled(label, Style::default().fg(ok)));
+                        spans.push(Span::styled(" \u{2713}", Style::default().fg(ok)));
+                    } else {
+                        spans.push(Span::styled(label, Style::default().fg(dim)));
+                    }
+                    ListItem::new(Line::from(spans))
+                }
+            }
+        })
+        .collect();
+
+    f.render_widget(List::new(items), inner_chunks[0]);
+
+    let hint = Paragraph::new(Line::from(Span::styled(
+        " \u{2191}/\u{2193} navigate \u{2022} Enter select \u{2022} Esc back",
+        Style::default().fg(dim),
+    )));
+    f.render_widget(hint, inner_chunks[1]);
+}
+
 /// Returns a centered rect of given width and height within the parent area.
 fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
     let x = area.x + (area.width.saturating_sub(width)) / 2;
@@ -1528,5 +1730,94 @@ mod tests {
         assert!(app.shortcut_setter.is_none());
         assert!(app.vocab_popup.is_none());
         assert!(app.behaviour_popup.is_none());
+        assert!(app.audio_source_popup.is_none());
+    }
+
+    // TEST-022: AudioSourcePopupState
+
+    fn make_test_items() -> Vec<AudioSourceItem> {
+        vec![
+            AudioSourceItem::SectionHeader("INPUT DEVICES".to_string()),
+            AudioSourceItem::Source(AudioSource::DefaultInput),
+            AudioSourceItem::Source(AudioSource::InputDevice {
+                name: "Blue Yeti".to_string(),
+                device_id: "yeti-id".to_string(),
+            }),
+            AudioSourceItem::SectionHeader("APPLICATION AUDIO".to_string()),
+            AudioSourceItem::Source(AudioSource::AppAudio {
+                name: "Chrome".to_string(),
+                bundle_id: "com.google.Chrome".to_string(),
+                process_id: 0,
+            }),
+        ]
+    }
+
+    #[test]
+    fn audio_source_popup_down_skips_headers() {
+        let mut state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 1, // DefaultInput
+            current: AudioSource::DefaultInput,
+        };
+        state.down();
+        assert_eq!(state.selected, 2); // Blue Yeti
+        state.down();
+        // Should skip index 3 (SectionHeader) and land on index 4 (Chrome)
+        assert_eq!(state.selected, 4);
+    }
+
+    #[test]
+    fn audio_source_popup_up_skips_headers() {
+        let mut state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 4, // Chrome
+            current: AudioSource::DefaultInput,
+        };
+        state.up();
+        // Should skip index 3 (SectionHeader) and land on index 2 (Blue Yeti)
+        assert_eq!(state.selected, 2);
+    }
+
+    #[test]
+    fn audio_source_popup_up_at_first_source_stays() {
+        let mut state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 1, // DefaultInput (first Source after header)
+            current: AudioSource::DefaultInput,
+        };
+        state.up();
+        // Can't go up past the header, stays at 1
+        assert_eq!(state.selected, 1);
+    }
+
+    #[test]
+    fn audio_source_popup_down_at_last_stays() {
+        let mut state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 4, // Chrome (last item)
+            current: AudioSource::DefaultInput,
+        };
+        state.down();
+        assert_eq!(state.selected, 4);
+    }
+
+    #[test]
+    fn audio_source_popup_selected_source() {
+        let state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 1,
+            current: AudioSource::DefaultInput,
+        };
+        assert_eq!(state.selected_source(), Some(&AudioSource::DefaultInput));
+    }
+
+    #[test]
+    fn audio_source_popup_selected_source_on_header_returns_none() {
+        let state = AudioSourcePopupState {
+            items: make_test_items(),
+            selected: 0, // SectionHeader
+            current: AudioSource::DefaultInput,
+        };
+        assert!(state.selected_source().is_none());
     }
 }
