@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use crossterm::style::Color;
 
+use crate::audio_source::AudioSource;
+
 // REQ-001: Configuration Constants
 
 /// Whisper model name (GGML format).
@@ -60,6 +62,11 @@ pub fn shortcut_path() -> PathBuf {
 /// Returns the behaviour file path: `~/.mouthpipe/behaviour.txt`.
 pub fn behaviour_path() -> PathBuf {
     mouthpipe_dir().join("behaviour.txt")
+}
+
+/// Returns the audio source config path: `~/.mouthpipe/audio_source.json`.
+pub fn audio_source_path() -> PathBuf {
+    mouthpipe_dir().join("audio_source.json")
 }
 
 /// Output mode after transcription.
@@ -127,6 +134,22 @@ pub fn load_shortcut(path: &Path) -> Option<Vec<String>> {
 pub fn save_shortcut(path: &Path, keys: &[String]) {
     let content = keys.join("+");
     std::fs::write(path, format!("{content}\n")).expect("failed to write shortcut file");
+}
+
+/// Saves the audio source selection to a JSON file.
+pub fn save_audio_source(path: &Path, source: &AudioSource) {
+    let json = serde_json::to_string_pretty(source).expect("failed to serialize audio source");
+    std::fs::write(path, format!("{json}\n")).expect("failed to write audio source file");
+}
+
+/// Loads the saved audio source from a JSON file.
+/// Returns `AudioSource::DefaultInput` if the file is missing or malformed.
+pub fn load_audio_source(path: &Path) -> AudioSource {
+    let content = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => return AudioSource::DefaultInput,
+    };
+    serde_json::from_str(&content).unwrap_or(AudioSource::DefaultInput)
 }
 
 /// Resolves the active shortcut: `--key` flag > saved file > default `cmd_r`.
@@ -574,6 +597,102 @@ mod tests {
         let keys = vec!["cmd".to_string(), "shift".to_string()];
         save_shortcut(&tmp, &keys);
         assert_eq!(load_shortcut(&tmp), Some(keys));
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    // TEST: Audio source persistence
+
+    #[test]
+    fn audio_source_path_ends_with_audio_source_json() {
+        let path = audio_source_path();
+        assert!(path.ends_with("audio_source.json"));
+        assert!(path.starts_with(mouthpipe_dir()));
+    }
+
+    #[test]
+    fn load_audio_source_missing_file() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_missing.json");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
+    }
+
+    #[test]
+    fn load_audio_source_malformed_json() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_malformed.json");
+        std::fs::write(&tmp, "not valid json{{{").unwrap();
+        assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn load_audio_source_unknown_type() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_unknown.json");
+        std::fs::write(&tmp, r#"{"type":"bluetooth_speaker"}"#).unwrap();
+        assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_load_default_input() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_default.json");
+        save_audio_source(&tmp, &AudioSource::DefaultInput);
+        assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_load_input_device() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_device.json");
+        let source = AudioSource::InputDevice {
+            name: "Blue Yeti".to_string(),
+            device_id: "AppleUSBAudioEngine:Blue:Yeti".to_string(),
+        };
+        save_audio_source(&tmp, &source);
+        assert_eq!(load_audio_source(&tmp), source);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_load_app_audio_drops_process_id() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_app.json");
+        let source = AudioSource::AppAudio {
+            name: "Google Chrome".to_string(),
+            bundle_id: "com.google.Chrome".to_string(),
+            process_id: 1234,
+        };
+        save_audio_source(&tmp, &source);
+        let loaded = load_audio_source(&tmp);
+        // process_id is not persisted; defaults to 0 on reload
+        assert_eq!(
+            loaded,
+            AudioSource::AppAudio {
+                name: "Google Chrome".to_string(),
+                bundle_id: "com.google.Chrome".to_string(),
+                process_id: 0,
+            }
+        );
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_audio_source_file_contains_no_process_id() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_no_pid.json");
+        let source = AudioSource::AppAudio {
+            name: "Zoom".to_string(),
+            bundle_id: "us.zoom.xos".to_string(),
+            process_id: 9999,
+        };
+        save_audio_source(&tmp, &source);
+        let content = std::fs::read_to_string(&tmp).unwrap();
+        assert!(!content.contains("process_id"));
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn load_audio_source_empty_file() {
+        let tmp = std::env::temp_dir().join("mouthpipe_test_audio_source_empty.json");
+        std::fs::write(&tmp, "").unwrap();
+        assert_eq!(load_audio_source(&tmp), AudioSource::DefaultInput);
         let _ = std::fs::remove_file(&tmp);
     }
 }

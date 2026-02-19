@@ -1,13 +1,19 @@
 {
-  "task_id": "audio-source-types",
+  "task_id": "audio-source-persistence",
   "token_budget": 8000,
-  "tokens_used": 608,
+  "tokens_used": 620,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Define AudioSource enum (DefaultInput, InputDevice, AppAudio) and AudioSourceItem enum (SectionHeader, Source) in a new src/audio_source.rs module. Include Display impl for human-readable names. Derive Serialize/Deserialize for persistence.",
-      "token_cost": 60,
+      "content": "Implement save_audio_source and load_audio_source in src/config.rs. Persist to ~/.blurt/audio_source.json. Load returns DefaultInput on missing/malformed file. Do not persist process_id for AppAudio (match by bundle_id on reload).",
+      "token_cost": 57,
       "priority": "PlanMeta"
+    },
+    {
+      "source": "memory/episodic/task-audio-source-types-changes",
+      "content": "Modified 2 files (+244, -0): src/audio_source.rs, src/main.rs",
+      "token_cost": 15,
+      "priority": "AgentMemory"
     },
     {
       "source": "repo-context/CLAUDE.md",
@@ -17,5 +23,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-19T01:31:33Z"
+  "constructed_at": "2026-02-19T01:36:05Z"
 }
