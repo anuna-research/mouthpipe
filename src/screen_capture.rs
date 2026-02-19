@@ -9,6 +9,17 @@
 use crate::audio::AudioBuffer;
 use crate::audio_source::AudioSource;
 
+/// Result of attempting to enumerate application audio sources.
+#[derive(Debug)]
+pub enum AppAudioStatus {
+    /// Successfully enumerated (may be empty if no apps have windows).
+    Available(Vec<AudioSource>),
+    /// macOS version is too old (< 13 Ventura).
+    UnsupportedOS,
+    /// Screen Recording permission was denied or timed out.
+    PermissionDenied,
+}
+
 /// Enumerates running applications via ScreenCaptureKit (REQ-021).
 ///
 /// Returns `AudioSource::AppAudio` entries for each running application
@@ -16,14 +27,25 @@ use crate::audio_source::AudioSource;
 /// Excludes mouthpipe's own process. Returns empty vec on macOS < 13
 /// or if Screen Recording permission is denied.
 pub fn enumerate_app_audio_sources() -> Vec<AudioSource> {
+    match enumerate_app_audio_with_status() {
+        AppAudioStatus::Available(sources) => sources,
+        _ => Vec::new(),
+    }
+}
+
+/// Enumerates application audio sources with status information.
+///
+/// Unlike `enumerate_app_audio_sources()`, this reports WHY the list
+/// may be empty — permission denied vs unsupported OS vs genuinely empty.
+pub fn enumerate_app_audio_with_status() -> AppAudioStatus {
     #[cfg(target_os = "macos")]
-    return enumerate_macos();
+    return enumerate_macos_with_status();
     #[cfg(not(target_os = "macos"))]
-    return Vec::new();
+    return AppAudioStatus::UnsupportedOS;
 }
 
 #[cfg(target_os = "macos")]
-fn enumerate_macos() -> Vec<AudioSource> {
+fn enumerate_macos_with_status() -> AppAudioStatus {
     use block2::RcBlock;
     use objc2_foundation::{NSError, NSProcessInfo};
     use objc2_screen_capture_kit::SCShareableContent;
@@ -33,7 +55,7 @@ fn enumerate_macos() -> Vec<AudioSource> {
     // Check macOS 13+ (Ventura required for ScreenCaptureKit)
     let version = NSProcessInfo::processInfo().operatingSystemVersion();
     if version.majorVersion < 13 {
-        return Vec::new();
+        return AppAudioStatus::UnsupportedOS;
     }
 
     let own_pid = std::process::id();
@@ -42,7 +64,8 @@ fn enumerate_macos() -> Vec<AudioSource> {
     let block = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
             if content.is_null() || !error.is_null() {
-                let _ = tx.send(Vec::new());
+                // Permission denied or other error
+                let _ = tx.send(None);
                 return;
             }
 
@@ -82,7 +105,7 @@ fn enumerate_macos() -> Vec<AudioSource> {
                 na.to_lowercase().cmp(&nb.to_lowercase())
             });
 
-            let _ = tx.send(sources);
+            let _ = tx.send(Some(sources));
         },
     );
 
@@ -94,7 +117,11 @@ fn enumerate_macos() -> Vec<AudioSource> {
         );
     }
 
-    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+    match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Some(sources)) => AppAudioStatus::Available(sources),
+        Ok(None) => AppAudioStatus::PermissionDenied,
+        Err(_) => AppAudioStatus::PermissionDenied,
+    }
 }
 
 // ---------------------------------------------------------------------------

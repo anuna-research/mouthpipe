@@ -577,15 +577,24 @@ pub fn run_app(
                             items.push(AudioSourceItem::Source(source));
                         }
 
-                        // APPLICATION AUDIO section (macOS 13+ only)
-                        let app_sources = crate::screen_capture::enumerate_app_audio_sources();
-                        if !app_sources.is_empty() {
-                            items.push(AudioSourceItem::SectionHeader(
-                                "APPLICATION AUDIO".to_string(),
-                            ));
-                            for source in app_sources {
-                                items.push(AudioSourceItem::Source(source));
+                        // APPLICATION AUDIO section — check permission status
+                        use crate::screen_capture::AppAudioStatus;
+                        match crate::screen_capture::enumerate_app_audio_with_status() {
+                            AppAudioStatus::Available(sources) if !sources.is_empty() => {
+                                items.push(AudioSourceItem::SectionHeader(
+                                    "APPLICATION AUDIO".to_string(),
+                                ));
+                                for source in sources {
+                                    items.push(AudioSourceItem::Source(source));
+                                }
                             }
+                            AppAudioStatus::PermissionDenied => {
+                                app.status_msg = Some(
+                                    "Screen Recording permission required for app audio"
+                                        .to_string(),
+                                );
+                            }
+                            _ => {} // UnsupportedOS or empty Available
                         }
 
                         // Find the index of the current source, defaulting to first selectable item

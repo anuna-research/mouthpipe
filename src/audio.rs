@@ -54,6 +54,7 @@ impl AudioRecorder {
     }
 
     /// Returns a reference to the current audio source.
+    #[allow(dead_code)]
     pub fn source(&self) -> &AudioSource {
         &self.source
     }
