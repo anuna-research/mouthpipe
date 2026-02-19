@@ -1,0 +1,244 @@
+;; IMPL-003: Audio Source Selection via ScreenCaptureKit
+;; Select between input devices and per-application audio capture.
+
+(meta plan
+  (id "IMPL-003")
+  (title "Audio Source Selection via ScreenCaptureKit")
+  (version "1.0.0")
+  (status "active")
+  (created "2026-02-19")
+  (author "agent:architect")
+  (spec "SPEC-002")
+  (description "Add audio source selection to blurt: enumerate input devices via cpal, capture application audio via ScreenCaptureKit (macOS 13+), TUI popup for selection, and persistence. Downstream pipeline (whisper, WAV, hallucination) unchanged."))
+
+;; --- Agents ---
+
+(given agent-rustdev-available)
+
+;; ============================================================================
+;; Phase 1 — Audio Source Model & Persistence
+;; ============================================================================
+
+(given task-audio-source-types)
+(given task-audio-source-persistence)
+(given no-deps-audio-source-types)
+
+(meta task-audio-source-types
+  (phase "1-model")
+  (description "Define AudioSource enum (DefaultInput, InputDevice, AppAudio) and AudioSourceItem enum (SectionHeader, Source) in a new src/audio_source.rs module. Include Display impl for human-readable names. Derive Serialize/Deserialize for persistence.")
+  (acceptance "AudioSource variants construct, display, and serialize/deserialize correctly. Unit tests for round-trip serde and Display output."))
+
+(meta task-audio-source-persistence
+  (phase "1-model")
+  (description "Implement save_audio_source and load_audio_source in src/config.rs. Persist to ~/.blurt/audio_source.json. Load returns DefaultInput on missing/malformed file. Do not persist process_id for AppAudio (match by bundle_id on reload).")
+  (acceptance "Persistence round-trips all three variants. Missing file returns DefaultInput. Malformed JSON returns DefaultInput. Tests pass."))
+
+;; Readiness
+(normally r-ready-audio-source-types
+  (and task-audio-source-types no-deps-audio-source-types)
+  ready-audio-source-types)
+(normally r-ready-audio-source-persistence
+  (and task-audio-source-persistence completed-audio-source-types)
+  ready-audio-source-persistence)
+
+;; Assignment
+(normally r-assign-audio-source-types-rustdev
+  (and ready-audio-source-types agent-rustdev-available)
+  assign-to-audio-source-types-rustdev)
+(normally r-assign-audio-source-persistence-rustdev
+  (and ready-audio-source-persistence agent-rustdev-available)
+  assign-to-audio-source-persistence-rustdev)
+
+;; ============================================================================
+;; Phase 2 — Device Enumeration
+;; ============================================================================
+
+(given task-input-device-enumeration)
+(given task-screencapturekit-enumeration)
+
+(meta task-input-device-enumeration
+  (phase "2-enumeration")
+  (description "Implement enumerate_input_devices() using cpal host.input_devices(). Always include 'Default input' as first entry. Filter out devices with empty names. Enumerate fresh each time popup opens.")
+  (acceptance "Returns at least one device (default). Device names are non-empty. Default is always first. Works on all macOS versions."))
+
+(meta task-screencapturekit-enumeration
+  (phase "2-enumeration")
+  (description "Implement enumerate_app_audio_sources() in a new src/screen_capture.rs module using objc2 FFI to ScreenCaptureKit. Call SCShareableContent to list running apps with windows. Filter out blurt's own PID. Sort alphabetically. Return empty vec on macOS < 13 or permission denied. Gate behind cfg(target_os = macos).")
+  (acceptance "Returns running app list on macOS 13+. Excludes blurt PID. Empty on macOS < 13. Empty on permission denial without crash. Compiles on Linux (module excluded)."))
+
+;; Readiness — both depend on types being defined
+(normally r-ready-input-device-enumeration
+  (and task-input-device-enumeration completed-audio-source-types)
+  ready-input-device-enumeration)
+(normally r-ready-screencapturekit-enumeration
+  (and task-screencapturekit-enumeration completed-audio-source-types)
+  ready-screencapturekit-enumeration)
+
+;; Assignment
+(normally r-assign-input-device-enumeration-rustdev
+  (and ready-input-device-enumeration agent-rustdev-available)
+  assign-to-input-device-enumeration-rustdev)
+(normally r-assign-screencapturekit-enumeration-rustdev
+  (and ready-screencapturekit-enumeration agent-rustdev-available)
+  assign-to-screencapturekit-enumeration-rustdev)
+
+;; ============================================================================
+;; Phase 3 — ScreenCaptureKit Audio Capture
+;; ============================================================================
+
+(given task-screencapturekit-capture)
+
+(meta task-screencapturekit-capture
+  (phase "3-capture")
+  (description "Implement SCStream-based audio capture in src/screen_capture.rs. Create SCContentFilter targeting app by process ID, configure SCStreamConfiguration for 16kHz mono audio, set stream output delegate to accumulate CMSampleBuffer PCM into shared AudioBuffer. Start/stop lifecycle mirrors cpal recorder. Gate behind cfg(target_os = macos).")
+  (acceptance "SCStream starts and stops without panic. Audio samples arrive in shared buffer. Buffer contains valid f32 PCM (not NaN/Inf). Capture latency <= 50ms. Permission denial returns error, not crash."))
+
+;; Readiness — depends on enumeration (need SCShareableContent patterns) and types
+(normally r-ready-screencapturekit-capture
+  (and task-screencapturekit-capture
+       completed-screencapturekit-enumeration)
+  ready-screencapturekit-capture)
+
+;; Assignment
+(normally r-assign-screencapturekit-capture-rustdev
+  (and ready-screencapturekit-capture agent-rustdev-available)
+  assign-to-screencapturekit-capture-rustdev)
+
+;; ============================================================================
+;; Phase 4 — Recorder Abstraction
+;; ============================================================================
+
+(given task-recorder-abstraction)
+
+(meta task-recorder-abstraction
+  (phase "4-recorder")
+  (description "Refactor AudioRecorder in src/audio.rs to accept AudioSource parameter. DefaultInput/InputDevice use cpal (InputDevice selects by name/ID). AppAudio delegates to screen_capture module. Add set_source() for runtime changes (takes effect on next start). Existing tests must still pass — DefaultInput produces identical output to current implementation.")
+  (acceptance "AudioRecorder::new(source) works for all three variants. set_source does not interrupt in-progress recording. DefaultInput path is identical to current code. InputDevice selects correct device. AppAudio delegates to SCStream capture. All existing audio tests pass."))
+
+;; Readiness — depends on capture implementation and input device enumeration
+(normally r-ready-recorder-abstraction
+  (and task-recorder-abstraction
+       completed-screencapturekit-capture
+       completed-input-device-enumeration)
+  ready-recorder-abstraction)
+
+;; Assignment
+(normally r-assign-recorder-abstraction-rustdev
+  (and ready-recorder-abstraction agent-rustdev-available)
+  assign-to-recorder-abstraction-rustdev)
+
+;; ============================================================================
+;; Phase 5 — TUI Popup & Integration
+;; ============================================================================
+
+(given task-audio-source-popup)
+(given task-tui-integration)
+
+(meta task-audio-source-popup
+  (phase "5-tui")
+  (description "Add AudioSourcePopupState to tui.rs with section headers and source items. Implement draw_audio_source_popup() as centered overlay (50 wide). Navigation skips SectionHeader items. Current source marked with checkmark. Sections: INPUT DEVICES (dim header), then APPLICATION AUDIO (dim header, only on macOS 13+). Hint line: up/down navigate, Enter select, Esc back.")
+  (acceptance "Popup renders with two sections. Navigation skips headers. Current source shows checkmark. Enter selects and closes. Esc cancels. Empty app section omitted gracefully."))
+
+(meta task-tui-integration
+  (phase "5-tui")
+  (description "Wire audio source popup into run_app crossterm event loop. 'a' key in Ready state opens popup (enumerates sources fresh). Enter saves to config, updates recorder via set_source, shows status message. Update info line to show audio source between behaviour and model. Update footer hint to include 'a audio'. Pass popup_active flag to prevent recording during popup. Update cli.rs to load persisted source on startup and pass to AudioRecorder and App.")
+  (acceptance "Press 'a' opens popup. Selection persists and takes effect on next recording. Info line shows source name. Footer shows 'a audio'. Recording blocked while popup open. Saved source loaded on restart."))
+
+;; Readiness — popup needs types + enumeration, integration needs everything
+(normally r-ready-audio-source-popup
+  (and task-audio-source-popup
+       completed-audio-source-types
+       completed-input-device-enumeration
+       completed-screencapturekit-enumeration)
+  ready-audio-source-popup)
+(normally r-ready-tui-integration
+  (and task-tui-integration
+       completed-audio-source-popup
+       completed-recorder-abstraction
+       completed-audio-source-persistence)
+  ready-tui-integration)
+
+;; Assignment
+(normally r-assign-audio-source-popup-rustdev
+  (and ready-audio-source-popup agent-rustdev-available)
+  assign-to-audio-source-popup-rustdev)
+(normally r-assign-tui-integration-rustdev
+  (and ready-tui-integration agent-rustdev-available)
+  assign-to-tui-integration-rustdev)
+
+;; ============================================================================
+;; Phase 6 — Permission Handling & Graceful Degradation
+;; ============================================================================
+
+(given task-permission-handling)
+
+(meta task-permission-handling
+  (phase "6-permissions")
+  (description "Handle Screen Recording permission in audio source popup and capture. On permission denial: show message once per popup open, omit app audio section, do not crash or nag. On macOS < 13: omit app section entirely. On disconnected input device: fall back to DefaultInput with dim message. On non-running persisted app: fall back to DefaultInput with dim message.")
+  (acceptance "Permission denied shows message once, no crash, input devices still work. macOS < 13 shows only input devices. Disconnected device falls back gracefully. Non-running app falls back gracefully."))
+
+;; Readiness — depends on integration being wired up
+(normally r-ready-permission-handling
+  (and task-permission-handling completed-tui-integration)
+  ready-permission-handling)
+
+;; Assignment
+(normally r-assign-permission-handling-rustdev
+  (and ready-permission-handling agent-rustdev-available)
+  assign-to-permission-handling-rustdev)
+
+;; ============================================================================
+;; Phase 7 — Testing
+;; ============================================================================
+
+(given task-audio-source-tests)
+
+(meta task-audio-source-tests
+  (phase "7-testing")
+  (description "Add unit tests for: AudioSource serde round-trip, persistence load/save, popup navigation skipping headers, input device enumeration returning defaults, recorder set_source not interrupting recording. Add integration tests for: end-to-end app audio capture, input device selection, persistence reload with fallback. Ensure all existing tests still pass.")
+  (acceptance "cargo test passes. New tests cover all AudioSource variants, persistence edge cases, popup navigation, recorder source switching. No regressions in existing 231+ tests."))
+
+;; Readiness — depends on permission handling (final feature task)
+(normally r-ready-audio-source-tests
+  (and task-audio-source-tests completed-permission-handling)
+  ready-audio-source-tests)
+
+;; Assignment
+(normally r-assign-audio-source-tests-rustdev
+  (and ready-audio-source-tests agent-rustdev-available)
+  assign-to-audio-source-tests-rustdev)
+
+;; ============================================================================
+;; Rule metadata
+;; ============================================================================
+
+(meta r-assign-audio-source-types-rustdev
+  (description "Audio source model goes to Rust developer")
+  (justification "Core data types that all other tasks depend on"))
+(meta r-assign-audio-source-persistence-rustdev
+  (description "Persistence goes to Rust developer")
+  (justification "Simple serde JSON file I/O in existing config module"))
+(meta r-assign-input-device-enumeration-rustdev
+  (description "Input device enumeration goes to Rust developer")
+  (justification "Uses existing cpal dependency"))
+(meta r-assign-screencapturekit-enumeration-rustdev
+  (description "ScreenCaptureKit enumeration goes to Rust developer")
+  (justification "Requires objc2 FFI knowledge for Apple framework"))
+(meta r-assign-screencapturekit-capture-rustdev
+  (description "ScreenCaptureKit capture goes to Rust developer")
+  (justification "Most complex task — SCStream lifecycle, CMSampleBuffer extraction, FFI"))
+(meta r-assign-recorder-abstraction-rustdev
+  (description "Recorder abstraction goes to Rust developer")
+  (justification "Refactors existing audio.rs with new source dispatch"))
+(meta r-assign-audio-source-popup-rustdev
+  (description "Audio source popup goes to Rust developer")
+  (justification "Follows existing popup pattern in tui.rs"))
+(meta r-assign-tui-integration-rustdev
+  (description "TUI integration goes to Rust developer")
+  (justification "Wires popup into event loop, cli.rs startup, and info display"))
+(meta r-assign-permission-handling-rustdev
+  (description "Permission handling goes to Rust developer")
+  (justification "Graceful degradation and fallback logic"))
+(meta r-assign-audio-source-tests-rustdev
+  (description "Test suite goes to Rust developer")
+  (justification "Final verification after all features implemented"))
