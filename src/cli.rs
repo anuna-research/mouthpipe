@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -105,6 +105,9 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
 
     // Resolve shortcut: --key flag > saved file > default cmd_r
     let shortcut_keys = config::resolve_shortcut(key_flag);
+    let shortcut_display_str = keyboard::shortcut_display(&shortcut_keys);
+    let shortcut: Arc<Mutex<std::collections::HashSet<String>>> =
+        Arc::new(Mutex::new(shortcut_keys.into_iter().collect()));
 
     // Load stats from JSONL log
     let log_stats = logging::load_stats();
@@ -123,10 +126,19 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
         return 1;
     }
 
+    // Resolve behaviour display label
+    let behaviour_mode = config::load_behaviour(&config::behaviour_path());
+    let behaviour_display = match behaviour_mode {
+        config::OutputMode::PasteAtCursor => "Paste at cursor",
+        config::OutputMode::CopyToClipboard => "Copy to clipboard",
+        config::OutputMode::BufferOnly => "Store in buffer",
+    }
+    .to_string();
+
     // Create the app state
     let app = tui::App::new(
         theme,
-        keyboard::shortcut_display(&shortcut_keys),
+        shortcut_display_str,
         tui::model_display_name(config::MODEL),
         tui::Stats {
             total_words: log_stats.total_words,
@@ -135,6 +147,7 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
             vocab_count: vocab_words.len(),
         },
         env!("CARGO_PKG_VERSION").to_string(),
+        behaviour_display,
     );
 
     // Create event channel
@@ -151,6 +164,10 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     let recorder = Arc::new(Mutex::new(AudioRecorder::new()));
     let audio_buf = recorder.lock().unwrap().buffer_ref();
     let ring_active = Arc::new(AtomicBool::new(false));
+    let popup_active = Arc::new(AtomicBool::new(false));
+    let output_mode = Arc::new(AtomicU8::new(
+        config::load_behaviour(&config::behaviour_path()) as u8,
+    ));
     let total_words = Arc::new(AtomicU64::new(log_stats.total_words));
 
     // Install Ctrl+C handler
@@ -164,16 +181,18 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
 
     // Spawn keyboard listener on a background thread (was blocking main)
     spawn_keyboard_listener(
-        shortcut_keys,
+        Arc::clone(&shortcut),
         tx.clone(),
         Arc::clone(&recorder),
         Arc::clone(&model),
         Arc::clone(&ring_active),
+        Arc::clone(&popup_active),
+        Arc::clone(&output_mode),
         Arc::clone(&total_words),
     );
 
     // Run ratatui app on main thread (blocks)
-    tui::run_app(app, rx, audio_buf)
+    tui::run_app(app, rx, audio_buf, popup_active, output_mode, shortcut)
 }
 
 /// Spawns a tick timer that sends AppEvent::Tick every 80ms.
@@ -206,12 +225,15 @@ fn spawn_model_loader(model: Arc<WhisperModel>, tx: Sender<AppEvent>) {
 }
 
 /// Spawns the keyboard listener on a background thread.
+#[allow(clippy::too_many_arguments)]
 fn spawn_keyboard_listener(
-    shortcut_keys: Vec<String>,
+    shortcut: Arc<Mutex<std::collections::HashSet<String>>>,
     tx: Sender<AppEvent>,
     recorder: Arc<Mutex<AudioRecorder>>,
     model: Arc<WhisperModel>,
     ring_active: Arc<AtomicBool>,
+    popup_active: Arc<AtomicBool>,
+    output_mode: Arc<AtomicU8>,
     total_words: Arc<AtomicU64>,
 ) {
     std::thread::Builder::new()
@@ -236,24 +258,32 @@ fn spawn_keyboard_listener(
             let on_release = {
                 let recorder = Arc::clone(&recorder);
                 let model = Arc::clone(&model);
+                let output_mode = Arc::clone(&output_mode);
                 let total_words = Arc::clone(&total_words);
                 let tx = tx.clone();
                 move || {
                     let recorder = Arc::clone(&recorder);
                     let model = Arc::clone(&model);
+                    let output_mode = Arc::clone(&output_mode);
                     let total_words = Arc::clone(&total_words);
                     let tx = tx.clone();
                     std::thread::spawn(move || {
-                        stop_recording(&recorder, &model, &total_words, &tx);
+                        stop_recording(&recorder, &model, &output_mode, &total_words, &tx);
                     });
                 }
             };
 
             let on_double_tap = {
                 let ring_active = Arc::clone(&ring_active);
+                let popup_active = Arc::clone(&popup_active);
                 let recorder = Arc::clone(&recorder);
                 let tx = tx.clone();
                 move || {
+                    // Skip if a popup is active
+                    if popup_active.load(Ordering::SeqCst) {
+                        return;
+                    }
+
                     // Activate ring buffer and cancel recording
                     {
                         let mut rec = recorder.lock().unwrap();
@@ -277,17 +307,22 @@ fn spawn_keyboard_listener(
 
             let on_key = {
                 let ring_active = Arc::clone(&ring_active);
-                let shortcut_set: std::collections::HashSet<String> =
-                    shortcut_keys.iter().cloned().collect();
+                let popup_active = Arc::clone(&popup_active);
+                let shortcut = Arc::clone(&shortcut);
                 let tx = tx.clone();
                 move |key: &str, is_press: bool| -> bool {
+                    // Consume all keys while a TUI popup is open
+                    if popup_active.load(Ordering::SeqCst) {
+                        return true;
+                    }
+
                     if !ring_active.load(Ordering::SeqCst) {
                         return false;
                     }
                     if !is_press {
                         return true;
                     }
-                    if shortcut_set.contains(key) {
+                    if shortcut.lock().unwrap().contains(key) {
                         ring_active.store(false, Ordering::SeqCst);
                         let _ = tx.send(AppEvent::RingKey(RingNav::Escape));
                         return true;
@@ -317,7 +352,7 @@ fn spawn_keyboard_listener(
             };
 
             if let Err(e) =
-                keyboard::start_listener(shortcut_keys, on_press, on_release, on_double_tap, on_key)
+                keyboard::start_listener(shortcut, on_press, on_release, on_double_tap, on_key)
             {
                 let _ = tx.send(AppEvent::Error(format!("{e}")));
             }
@@ -372,6 +407,7 @@ fn start_recording(
 fn stop_recording(
     recorder: &Arc<Mutex<AudioRecorder>>,
     model: &Arc<WhisperModel>,
+    output_mode: &Arc<AtomicU8>,
     total_words: &Arc<AtomicU64>,
     tx: &Sender<AppEvent>,
 ) {
@@ -453,9 +489,20 @@ fn stop_recording(
     let words = text.split_whitespace().count() as u64;
     total_words.fetch_add(words, Ordering::Relaxed);
 
-    // Paste at cursor
-    if let Err(e) = clipboard::paste_transcription(&text) {
-        let _ = tx.send(AppEvent::Error(format!("paste error: {e}")));
+    // Output based on behaviour mode
+    let mode = config::OutputMode::from_u8(output_mode.load(Ordering::SeqCst));
+    match mode {
+        config::OutputMode::PasteAtCursor => {
+            if let Err(e) = clipboard::paste_transcription(&text) {
+                let _ = tx.send(AppEvent::Error(format!("paste error: {e}")));
+            }
+        }
+        config::OutputMode::CopyToClipboard => {
+            if let Err(e) = clipboard::copy_text(&text) {
+                let _ = tx.send(AppEvent::Error(format!("clipboard error: {e}")));
+            }
+        }
+        config::OutputMode::BufferOnly => {}
     }
 
     // Append JSONL log entry

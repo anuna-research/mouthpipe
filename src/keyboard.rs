@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use rdev::{Event, EventType, Key, listen};
@@ -82,19 +83,19 @@ impl std::error::Error for ListenerError {}
 
 /// Normalizes an rdev `Key` to a canonical string name.
 ///
-/// Left modifier variants normalize to their generic form (e.g. `MetaLeft` → `"cmd"`),
-/// but `MetaRight` intentionally stays as `"cmd_r"` — this asymmetry is the core
-/// mechanism that makes the right ⌘ shortcut work.
+/// Each modifier key gets a distinct left/right name so that any single
+/// modifier can be used as a dedicated shortcut without conflicting with
+/// the opposite side.
 pub fn normalize_key(key: &Key) -> String {
     match key {
-        Key::MetaLeft => "cmd".to_string(),
+        Key::MetaLeft => "cmd_l".to_string(),
         Key::MetaRight => "cmd_r".to_string(),
-        Key::ShiftLeft => "shift".to_string(),
-        Key::ShiftRight => "shift".to_string(),
-        Key::ControlLeft => "ctrl".to_string(),
-        Key::ControlRight => "ctrl".to_string(),
-        Key::Alt => "alt".to_string(),
-        Key::AltGr => "alt".to_string(),
+        Key::ShiftLeft => "shift_l".to_string(),
+        Key::ShiftRight => "shift_r".to_string(),
+        Key::ControlLeft => "ctrl_l".to_string(),
+        Key::ControlRight => "ctrl_r".to_string(),
+        Key::Alt => "alt_l".to_string(),
+        Key::AltGr => "alt_r".to_string(),
         other => format!("{other:?}").to_lowercase(),
     }
 }
@@ -134,8 +135,8 @@ const DOUBLE_TAP_WINDOW_MS: u128 = 500;
 
 /// Starts the global keyboard listener. Blocks the calling thread.
 ///
-/// Calls `on_press` when the shortcut is fully pressed (all keys in `shortcut_keys` held)
-/// and `on_release` when the shortcut is no longer fully held.
+/// `shortcut` is a shared set of key names — when all keys in the set are held,
+/// `on_press` fires. The set can be mutated at runtime to change the shortcut.
 ///
 /// `on_double_tap` is called when the shortcut key is tapped twice quickly
 /// (each hold < 300ms, gap < 500ms).
@@ -145,7 +146,7 @@ const DOUBLE_TAP_WINDOW_MS: u128 = 500;
 ///
 /// The caller is responsible for managing recording state to prevent redundant calls.
 pub fn start_listener<P, R, D, K>(
-    shortcut_keys: Vec<String>,
+    shortcut: Arc<Mutex<HashSet<String>>>,
     mut on_press: P,
     mut on_release: R,
     mut on_double_tap: D,
@@ -157,7 +158,6 @@ where
     D: FnMut() + Send + 'static,
     K: FnMut(&str, bool) -> bool + Send + 'static,
 {
-    let shortcut: HashSet<String> = shortcut_keys.into_iter().collect();
     let mut pressed_keys: HashSet<String> = HashSet::new();
     let mut shortcut_active = false;
     let mut press_time: Option<Instant> = None;
@@ -179,7 +179,8 @@ where
 
             pressed_keys.insert(normalized);
 
-            if !shortcut_active && shortcut.is_subset(&pressed_keys) {
+            let current_shortcut = shortcut.lock().unwrap().clone();
+            if !shortcut_active && current_shortcut.is_subset(&pressed_keys) {
                 shortcut_active = true;
                 press_time = Some(Instant::now());
                 on_press();
@@ -195,7 +196,8 @@ where
 
             pressed_keys.remove(&normalized);
 
-            if shortcut_active && !shortcut.is_subset(&pressed_keys) {
+            let current_shortcut = shortcut.lock().unwrap().clone();
+            if shortcut_active && !current_shortcut.is_subset(&pressed_keys) {
                 // Debounce: ignore spurious releases within DEBOUNCE_MS of press
                 if let Some(t) = press_time
                     && t.elapsed().as_millis() < DEBOUNCE_MS
@@ -243,8 +245,8 @@ mod tests {
     // TEST-010: Key normalization
 
     #[test]
-    fn normalize_cmd_l_to_cmd() {
-        assert_eq!(normalize_key(&Key::MetaLeft), "cmd");
+    fn normalize_cmd_l_to_cmd_l() {
+        assert_eq!(normalize_key(&Key::MetaLeft), "cmd_l");
     }
 
     #[test]
@@ -253,33 +255,33 @@ mod tests {
     }
 
     #[test]
-    fn normalize_shift_l_to_shift() {
-        assert_eq!(normalize_key(&Key::ShiftLeft), "shift");
+    fn normalize_shift_l_to_shift_l() {
+        assert_eq!(normalize_key(&Key::ShiftLeft), "shift_l");
     }
 
     #[test]
-    fn normalize_shift_r_to_shift() {
-        assert_eq!(normalize_key(&Key::ShiftRight), "shift");
+    fn normalize_shift_r_to_shift_r() {
+        assert_eq!(normalize_key(&Key::ShiftRight), "shift_r");
     }
 
     #[test]
-    fn normalize_ctrl_l_to_ctrl() {
-        assert_eq!(normalize_key(&Key::ControlLeft), "ctrl");
+    fn normalize_ctrl_l_to_ctrl_l() {
+        assert_eq!(normalize_key(&Key::ControlLeft), "ctrl_l");
     }
 
     #[test]
-    fn normalize_ctrl_r_to_ctrl() {
-        assert_eq!(normalize_key(&Key::ControlRight), "ctrl");
+    fn normalize_ctrl_r_to_ctrl_r() {
+        assert_eq!(normalize_key(&Key::ControlRight), "ctrl_r");
     }
 
     #[test]
-    fn normalize_alt_to_alt() {
-        assert_eq!(normalize_key(&Key::Alt), "alt");
+    fn normalize_alt_to_alt_l() {
+        assert_eq!(normalize_key(&Key::Alt), "alt_l");
     }
 
     #[test]
-    fn normalize_altgr_to_alt() {
-        assert_eq!(normalize_key(&Key::AltGr), "alt");
+    fn normalize_altgr_to_alt_r() {
+        assert_eq!(normalize_key(&Key::AltGr), "alt_r");
     }
 
     #[test]
@@ -348,10 +350,10 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_set_does_not_match_cmd() {
+    fn shortcut_set_does_not_match_cmd_l() {
         let shortcut: HashSet<String> = SHORTCUT.iter().map(|s| s.to_string()).collect();
         let mut pressed = HashSet::new();
-        pressed.insert("cmd".to_string());
+        pressed.insert("cmd_l".to_string());
         assert!(!shortcut.is_subset(&pressed));
     }
 

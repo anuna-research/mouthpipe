@@ -1,5 +1,8 @@
+use std::collections::HashSet;
 use std::io::{self, Stdout};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crossterm::event::{self, Event as CtEvent, KeyCode, KeyModifiers};
@@ -15,7 +18,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
 
 use crate::audio::AudioBuffer;
-use crate::config::Theme;
+use crate::config::{self, OutputMode, Theme};
 use crate::ring::RingState;
 
 // REQ-015: Terminal UI (ratatui)
@@ -93,6 +96,87 @@ pub enum RingNav {
     Escape,
 }
 
+/// State for the shortcut setter popup.
+pub struct ShortcutSetterState {
+    pub options: Vec<(String, Vec<String>)>,
+    pub selected: usize,
+    pub current_keys: Vec<String>,
+}
+
+impl ShortcutSetterState {
+    pub fn up(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+        }
+    }
+
+    pub fn down(&mut self) {
+        if self.selected + 1 < self.options.len() {
+            self.selected += 1;
+        }
+    }
+}
+
+/// State for the vocab manager popup.
+pub struct VocabPopupState {
+    pub words: Vec<String>,
+    pub selected: usize,
+    pub input_mode: bool,
+    pub input_buffer: String,
+}
+
+impl VocabPopupState {
+    pub fn up(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+        }
+    }
+
+    pub fn down(&mut self) {
+        if !self.words.is_empty() && self.selected + 1 < self.words.len() {
+            self.selected += 1;
+        }
+    }
+}
+
+/// State for the behaviour popup.
+pub struct BehaviourPopupState {
+    pub selected: usize,
+    pub current: OutputMode,
+}
+
+impl BehaviourPopupState {
+    pub fn up(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+        }
+    }
+
+    pub fn down(&mut self) {
+        if self.selected + 1 < BEHAVIOUR_OPTIONS.len() {
+            self.selected += 1;
+        }
+    }
+}
+
+/// Behaviour options for the popup.
+const BEHAVIOUR_OPTIONS: [(&str, OutputMode); 3] = [
+    ("Paste at cursor", OutputMode::PasteAtCursor),
+    ("Copy to clipboard", OutputMode::CopyToClipboard),
+    ("Store in buffer", OutputMode::BufferOnly),
+];
+
+/// Shortcut options for the setter popup.
+/// Only single modifier keys — chords like ⌘+⇧ conflict with system shortcuts.
+const SHORTCUT_OPTIONS: [(&str, &[&str]); 6] = [
+    ("Right ⌘", &["cmd_r"]),
+    ("Left ⌘", &["cmd_l"]),
+    ("Right ⌃", &["ctrl_r"]),
+    ("Left ⌃", &["ctrl_l"]),
+    ("Right ⌥", &["alt_r"]),
+    ("Left ⌥", &["alt_l"]),
+];
+
 /// Stats to display.
 pub struct Stats {
     pub total_words: u64,
@@ -120,6 +204,10 @@ pub struct App {
     pub ring_copied: Option<String>,
     pub version: String,
     pub waveform: Vec<f32>,
+    pub behaviour_display: String,
+    pub shortcut_setter: Option<ShortcutSetterState>,
+    pub vocab_popup: Option<VocabPopupState>,
+    pub behaviour_popup: Option<BehaviourPopupState>,
     theme: Theme,
 }
 
@@ -131,6 +219,7 @@ impl App {
         model_name: String,
         stats: Stats,
         version: String,
+        behaviour_display: String,
     ) -> Self {
         Self {
             status: Status::Loading,
@@ -144,6 +233,10 @@ impl App {
             ring_copied: None,
             version,
             waveform: Vec::new(),
+            behaviour_display,
+            shortcut_setter: None,
+            vocab_popup: None,
+            behaviour_popup: None,
             theme,
         }
     }
@@ -184,7 +277,14 @@ fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<Stdout>>) {
 }
 
 /// Runs the main ratatui event loop. Blocks until Quit.
-pub fn run_app(mut app: App, rx: Receiver<AppEvent>, audio_buf: AudioBuffer) -> i32 {
+pub fn run_app(
+    mut app: App,
+    rx: Receiver<AppEvent>,
+    audio_buf: AudioBuffer,
+    popup_active: Arc<AtomicBool>,
+    output_mode: Arc<AtomicU8>,
+    shortcut: Arc<Mutex<HashSet<String>>>,
+) -> i32 {
     let mut terminal = match setup_terminal() {
         Ok(t) => t,
         Err(e) => {
@@ -200,11 +300,166 @@ pub fn run_app(mut app: App, rx: Receiver<AppEvent>, audio_buf: AudioBuffer) -> 
         // Poll crossterm terminal events (ctrl+c doesn't generate SIGINT in raw mode)
         if event::poll(Duration::from_millis(0)).unwrap_or(false)
             && let Ok(CtEvent::Key(key)) = event::read()
-            && key.code == KeyCode::Char('c')
-            && key.modifiers.contains(KeyModifiers::CONTROL)
         {
-            restore_terminal(&mut terminal);
-            return 0;
+            if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                restore_terminal(&mut terminal);
+                return 0;
+            }
+
+            if app.shortcut_setter.is_some() {
+                match key.code {
+                    KeyCode::Up => {
+                        app.shortcut_setter.as_mut().unwrap().up();
+                    }
+                    KeyCode::Down => {
+                        app.shortcut_setter.as_mut().unwrap().down();
+                    }
+                    KeyCode::Enter => {
+                        let setter = app.shortcut_setter.take().unwrap();
+                        let (display, keys) = setter.options[setter.selected].clone();
+                        config::save_shortcut(&config::shortcut_path(), &keys);
+                        {
+                            let mut s = shortcut.lock().unwrap();
+                            s.clear();
+                            s.extend(keys);
+                        }
+                        app.shortcut_display = display.clone();
+                        app.ring_copied = Some(format!("shortcut set — {display}"));
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    KeyCode::Esc => {
+                        app.shortcut_setter = None;
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
+            } else if app.vocab_popup.is_some() {
+                let mut save_needed = false;
+                let mut close = false;
+                {
+                    let vocab = app.vocab_popup.as_mut().unwrap();
+                    if vocab.input_mode {
+                        match key.code {
+                            KeyCode::Char(c) => vocab.input_buffer.push(c),
+                            KeyCode::Backspace => {
+                                vocab.input_buffer.pop();
+                            }
+                            KeyCode::Enter => {
+                                let word = vocab.input_buffer.trim().to_string();
+                                if !word.is_empty() && !vocab.words.contains(&word) {
+                                    vocab.words.push(word);
+                                    vocab.selected = vocab.words.len() - 1;
+                                    save_needed = true;
+                                }
+                                vocab.input_buffer.clear();
+                                vocab.input_mode = false;
+                            }
+                            KeyCode::Esc => {
+                                vocab.input_buffer.clear();
+                                vocab.input_mode = false;
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        match key.code {
+                            KeyCode::Up => vocab.up(),
+                            KeyCode::Down => vocab.down(),
+                            KeyCode::Char('a') => {
+                                vocab.input_mode = true;
+                                vocab.input_buffer.clear();
+                            }
+                            KeyCode::Char('d') | KeyCode::Delete => {
+                                if !vocab.words.is_empty() {
+                                    vocab.words.remove(vocab.selected);
+                                    save_needed = true;
+                                    if vocab.selected >= vocab.words.len() && vocab.selected > 0 {
+                                        vocab.selected -= 1;
+                                    }
+                                }
+                            }
+                            KeyCode::Esc => close = true,
+                            _ => {}
+                        }
+                    }
+                }
+                if save_needed && let Some(ref vocab) = app.vocab_popup {
+                    crate::vocab::save_vocab(&config::vocab_path(), &vocab.words);
+                    app.stats.vocab_count = vocab.words.len();
+                }
+                if close {
+                    app.vocab_popup = None;
+                    popup_active.store(false, Ordering::SeqCst);
+                }
+            } else if app.behaviour_popup.is_some() {
+                match key.code {
+                    KeyCode::Up => {
+                        app.behaviour_popup.as_mut().unwrap().up();
+                    }
+                    KeyCode::Down => {
+                        app.behaviour_popup.as_mut().unwrap().down();
+                    }
+                    KeyCode::Enter => {
+                        let popup = app.behaviour_popup.take().unwrap();
+                        let (label, mode) = BEHAVIOUR_OPTIONS[popup.selected];
+                        config::save_behaviour(&config::behaviour_path(), mode);
+                        output_mode.store(mode as u8, Ordering::SeqCst);
+                        app.behaviour_display = label.to_string();
+                        app.ring_copied = Some(format!("behaviour set — {label}"));
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    KeyCode::Esc => {
+                        app.behaviour_popup = None;
+                        popup_active.store(false, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
+            } else if app.status == Status::Ready && app.ring.is_none() {
+                match key.code {
+                    KeyCode::Char('s') => {
+                        let current_keys = config::load_shortcut(&config::shortcut_path())
+                            .unwrap_or_else(|| vec!["cmd_r".to_string()]);
+                        let options: Vec<(String, Vec<String>)> = SHORTCUT_OPTIONS
+                            .iter()
+                            .map(|(label, keys)| {
+                                (
+                                    label.to_string(),
+                                    keys.iter().map(|k| k.to_string()).collect(),
+                                )
+                            })
+                            .collect();
+                        let selected = options
+                            .iter()
+                            .position(|(_, keys)| *keys == current_keys)
+                            .unwrap_or(0);
+                        app.shortcut_setter = Some(ShortcutSetterState {
+                            options,
+                            selected,
+                            current_keys,
+                        });
+                        popup_active.store(true, Ordering::SeqCst);
+                    }
+                    KeyCode::Char('v') => {
+                        let words = crate::vocab::load_vocab(&config::vocab_path());
+                        app.vocab_popup = Some(VocabPopupState {
+                            words,
+                            selected: 0,
+                            input_mode: false,
+                            input_buffer: String::new(),
+                        });
+                        popup_active.store(true, Ordering::SeqCst);
+                    }
+                    KeyCode::Char('b') => {
+                        let current = config::load_behaviour(&config::behaviour_path());
+                        let selected = BEHAVIOUR_OPTIONS
+                            .iter()
+                            .position(|(_, m)| *m == current)
+                            .unwrap_or(0);
+                        app.behaviour_popup = Some(BehaviourPopupState { selected, current });
+                        popup_active.store(true, Ordering::SeqCst);
+                    }
+                    _ => {}
+                }
+            }
         }
 
         // Try to receive an AppEvent
@@ -339,6 +594,8 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::raw("  "),
         Span::styled(&app.shortcut_display, Style::default().fg(accent)),
         Span::styled(" • ", Style::default().fg(dim)),
+        Span::styled(&app.behaviour_display, Style::default().fg(dim)),
+        Span::styled(" • ", Style::default().fg(dim)),
         Span::styled(&app.model_name, Style::default().fg(dim)),
     ]);
     f.render_widget(Paragraph::new(info), chunks[1]);
@@ -358,15 +615,35 @@ fn draw(f: &mut ratatui::Frame, app: &App) {
     draw_activity(f, chunks[7], app, ok, dim);
 
     // --- Footer ---
-    let footer = Line::from(vec![Span::styled(
-        "  ctrl+c quit • hold shortcut to record • double-tap history",
-        Style::default().fg(dim),
-    )]);
+    let footer_text = if app.shortcut_setter.is_some()
+        || app.vocab_popup.is_some()
+        || app.behaviour_popup.is_some()
+    {
+        "  ctrl+c quit"
+    } else {
+        "  ctrl+c quit • s shortcut • v vocab • b behaviour • hold to record • double-tap history"
+    };
+    let footer = Line::from(vec![Span::styled(footer_text, Style::default().fg(dim))]);
     f.render_widget(Paragraph::new(footer), chunks[8]);
 
     // --- Ring buffer popup overlay ---
     if let Some(ref ring) = app.ring {
         draw_ring_popup(f, area, ring, accent, dim, border);
+    }
+
+    // --- Shortcut setter popup overlay ---
+    if let Some(ref setter) = app.shortcut_setter {
+        draw_shortcut_setter(f, area, setter, accent, dim, border, ok);
+    }
+
+    // --- Vocab manager popup overlay ---
+    if let Some(ref vocab) = app.vocab_popup {
+        draw_vocab_popup(f, area, vocab, accent, dim, border);
+    }
+
+    // --- Behaviour popup overlay ---
+    if let Some(ref behaviour) = app.behaviour_popup {
+        draw_behaviour_popup(f, area, behaviour, accent, dim, border, ok);
     }
 }
 
@@ -644,6 +921,260 @@ fn draw_ring_popup(
     // Hint
     let hint = Paragraph::new(Line::from(Span::styled(
         " ↑/↓ navigate • Enter copy • Esc",
+        Style::default().fg(dim),
+    )));
+    f.render_widget(hint, inner_chunks[1]);
+}
+
+/// Draws the shortcut setter popup as a centered overlay.
+fn draw_shortcut_setter(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    state: &ShortcutSetterState,
+    accent: Color,
+    dim: Color,
+    border: Color,
+    ok: Color,
+) {
+    let popup_width = 48u16.min(area.width.saturating_sub(4));
+    let popup_height = (state.options.len() as u16 + 4).min(area.height.saturating_sub(2));
+    let popup_area = centered_rect(popup_width, popup_height, area);
+
+    f.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .title(" set shortcut ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(popup_area);
+    f.render_widget(block, popup_area);
+
+    let inner_chunks = Layout::vertical([
+        Constraint::Min(1),    // options
+        Constraint::Length(1), // hint
+    ])
+    .split(inner);
+
+    let items: Vec<ListItem> = state
+        .options
+        .iter()
+        .enumerate()
+        .map(|(i, (label, keys))| {
+            let is_selected = i == state.selected;
+            let is_current = *keys == state.current_keys;
+            let check = if is_current { " ✓" } else { "" };
+
+            if is_selected {
+                let line = Line::from(vec![
+                    Span::styled(
+                        " > ",
+                        Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(format!("{label}{check}")),
+                ]);
+                ListItem::new(line)
+            } else {
+                let mut spans = vec![Span::raw("   ")];
+                if is_current {
+                    spans.push(Span::styled(label.as_str(), Style::default().fg(ok)));
+                    spans.push(Span::styled(" ✓", Style::default().fg(ok)));
+                } else {
+                    spans.push(Span::styled(label.as_str(), Style::default().fg(dim)));
+                }
+                ListItem::new(Line::from(spans))
+            }
+        })
+        .collect();
+
+    f.render_widget(List::new(items), inner_chunks[0]);
+
+    let hint = Paragraph::new(Line::from(Span::styled(
+        " ↑/↓ navigate • Enter select • Esc cancel",
+        Style::default().fg(dim),
+    )));
+    f.render_widget(hint, inner_chunks[1]);
+}
+
+/// Draws the vocab manager popup as a centered overlay.
+fn draw_vocab_popup(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    state: &VocabPopupState,
+    accent: Color,
+    dim: Color,
+    border: Color,
+) {
+    let popup_width = 56u16.min(area.width.saturating_sub(4));
+    let list_height = if state.words.is_empty() {
+        1
+    } else {
+        state.words.len().min(12)
+    };
+    let input_height: u16 = if state.input_mode { 1 } else { 0 };
+    let popup_height = (list_height as u16 + input_height + 4).min(area.height.saturating_sub(2));
+    let popup_area = centered_rect(popup_width, popup_height, area);
+
+    f.render_widget(Clear, popup_area);
+
+    let title = format!(" vocab ({} words) ", state.words.len());
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(popup_area);
+    f.render_widget(block, popup_area);
+
+    let mut constraints = vec![Constraint::Min(1)];
+    if state.input_mode {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.push(Constraint::Length(1));
+
+    let inner_chunks = Layout::vertical(constraints).split(inner);
+
+    if state.words.is_empty() {
+        let empty = Paragraph::new(Line::from(Span::styled(
+            " No vocab words. Press a to add.",
+            Style::default().fg(dim),
+        )));
+        f.render_widget(empty, inner_chunks[0]);
+    } else {
+        let visible_height = inner_chunks[0].height as usize;
+        let window_start = if state.selected >= visible_height {
+            state.selected - visible_height + 1
+        } else {
+            0
+        };
+        let window_end = (window_start + visible_height).min(state.words.len());
+
+        let items: Vec<ListItem> = state.words[window_start..window_end]
+            .iter()
+            .enumerate()
+            .map(|(i, word)| {
+                let actual_idx = window_start + i;
+                let is_selected = actual_idx == state.selected;
+                let max_len = popup_width as usize - 8;
+                let preview = if word.len() > max_len {
+                    format!("{}...", &word[..(max_len - 3).min(word.len())])
+                } else {
+                    word.clone()
+                };
+
+                if is_selected {
+                    let line = Line::from(vec![
+                        Span::styled(
+                            " > ",
+                            Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(preview),
+                    ]);
+                    ListItem::new(line)
+                } else {
+                    let line = Line::from(vec![
+                        Span::raw("   "),
+                        Span::styled(preview, Style::default().fg(dim)),
+                    ]);
+                    ListItem::new(line)
+                }
+            })
+            .collect();
+
+        f.render_widget(List::new(items), inner_chunks[0]);
+    }
+
+    let hint_idx = if state.input_mode {
+        let input_line = Line::from(vec![
+            Span::styled(" add: ", Style::default().fg(accent)),
+            Span::raw(&state.input_buffer),
+            Span::styled("█", Style::default().fg(accent)),
+        ]);
+        f.render_widget(Paragraph::new(input_line), inner_chunks[1]);
+        2
+    } else {
+        1
+    };
+
+    let hint_text = if state.input_mode {
+        " Enter confirm • Esc cancel"
+    } else {
+        " ↑/↓ • a add • d delete • Esc close"
+    };
+    let hint = Paragraph::new(Line::from(Span::styled(
+        hint_text,
+        Style::default().fg(dim),
+    )));
+    f.render_widget(hint, inner_chunks[hint_idx]);
+}
+
+/// Draws the behaviour popup as a centered overlay.
+fn draw_behaviour_popup(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    state: &BehaviourPopupState,
+    accent: Color,
+    dim: Color,
+    border: Color,
+    ok: Color,
+) {
+    let popup_width = 48u16.min(area.width.saturating_sub(4));
+    let popup_height = (BEHAVIOUR_OPTIONS.len() as u16 + 4).min(area.height.saturating_sub(2));
+    let popup_area = centered_rect(popup_width, popup_height, area);
+
+    f.render_widget(Clear, popup_area);
+
+    let block = Block::default()
+        .title(" set behaviour ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border))
+        .border_type(ratatui::widgets::BorderType::Rounded);
+
+    let inner = block.inner(popup_area);
+    f.render_widget(block, popup_area);
+
+    let inner_chunks = Layout::vertical([
+        Constraint::Min(1),    // options
+        Constraint::Length(1), // hint
+    ])
+    .split(inner);
+
+    let items: Vec<ListItem> = BEHAVIOUR_OPTIONS
+        .iter()
+        .enumerate()
+        .map(|(i, (label, mode))| {
+            let is_selected = i == state.selected;
+            let is_current = *mode == state.current;
+            let check = if is_current { " ✓" } else { "" };
+
+            if is_selected {
+                let line = Line::from(vec![
+                    Span::styled(
+                        " > ",
+                        Style::default().fg(accent).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(format!("{label}{check}")),
+                ]);
+                ListItem::new(line)
+            } else {
+                let mut spans = vec![Span::raw("   ")];
+                if is_current {
+                    spans.push(Span::styled(*label, Style::default().fg(ok)));
+                    spans.push(Span::styled(" ✓", Style::default().fg(ok)));
+                } else {
+                    spans.push(Span::styled(*label, Style::default().fg(dim)));
+                }
+                ListItem::new(Line::from(spans))
+            }
+        })
+        .collect();
+
+    f.render_widget(List::new(items), inner_chunks[0]);
+
+    let hint = Paragraph::new(Line::from(Span::styled(
+        " ↑/↓ navigate • Enter select • Esc cancel",
         Style::default().fg(dim),
     )));
     f.render_widget(hint, inner_chunks[1]);
@@ -982,6 +1513,7 @@ mod tests {
                 vocab_count: 0,
             },
             "0.1.0".to_string(),
+            "Paste at cursor".to_string(),
         );
         assert_eq!(app.status, Status::Loading);
         assert_eq!(app.spinner_frame, 0);
@@ -989,5 +1521,8 @@ mod tests {
         assert!(app.ring.is_none());
         assert!(app.error.is_none());
         assert!(app.waveform.is_empty());
+        assert!(app.shortcut_setter.is_none());
+        assert!(app.vocab_popup.is_none());
+        assert!(app.behaviour_popup.is_none());
     }
 }

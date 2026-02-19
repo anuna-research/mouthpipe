@@ -4,7 +4,6 @@ use std::sync::Mutex;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use crate::config;
-use crate::tui;
 
 // REQ-007: Whisper Model Loading
 // REQ-008: Transcription
@@ -118,14 +117,9 @@ impl WhisperModel {
         }
 
         let model_path = config::model_path();
-        let theme = config::theme("ocean");
 
         if !model_path.exists() {
-            use crossterm::style::Stylize;
-            println!(
-                "  {}",
-                "Downloading model (~1.5 GB, first run only)...".with(theme.accent)
-            );
+            eprintln!("Downloading model (~1.5 GB, first run only)...");
             config::ensure_dirs();
             download_model(&model_path)?;
         }
@@ -133,9 +127,6 @@ impl WhisperModel {
         // Suppress whisper.cpp/ggml C-level debug output.
         // With no log_backend or tracing_backend feature enabled, logs are discarded.
         whisper_rs::install_logging_hooks();
-
-        // Show loading spinner
-        let mut spinner = tui::spinner_loading(&theme);
 
         // Load the model
         let path_str = model_path
@@ -160,11 +151,6 @@ impl WhisperModel {
         params.set_print_special(false);
 
         let _ = state.full(params, &silence);
-
-        spinner.stop();
-
-        use crossterm::style::Stylize;
-        println!("  {}", "Ready.".with(theme.ok));
 
         *guard = Some(ctx);
         Ok(())

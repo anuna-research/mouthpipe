@@ -57,6 +57,56 @@ pub fn shortcut_path() -> PathBuf {
     blurt_dir().join("shortcut.txt")
 }
 
+/// Returns the behaviour file path: `~/.blurt/behaviour.txt`.
+pub fn behaviour_path() -> PathBuf {
+    blurt_dir().join("behaviour.txt")
+}
+
+/// Output mode after transcription.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputMode {
+    /// Copy to clipboard and simulate ⌘V to paste at cursor (default).
+    PasteAtCursor = 0,
+    /// Copy to system clipboard only.
+    CopyToClipboard = 1,
+    /// Log to buffer only, no clipboard interaction.
+    BufferOnly = 2,
+}
+
+impl OutputMode {
+    /// Converts a u8 to an OutputMode. Returns PasteAtCursor for unknown values.
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::CopyToClipboard,
+            2 => Self::BufferOnly,
+            _ => Self::PasteAtCursor,
+        }
+    }
+}
+
+/// Loads the saved output mode from a file. Returns `PasteAtCursor` if missing.
+pub fn load_behaviour(path: &Path) -> OutputMode {
+    let content = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => return OutputMode::PasteAtCursor,
+    };
+    match content.trim() {
+        "clipboard" => OutputMode::CopyToClipboard,
+        "buffer" => OutputMode::BufferOnly,
+        _ => OutputMode::PasteAtCursor,
+    }
+}
+
+/// Saves the output mode to a file.
+pub fn save_behaviour(path: &Path, mode: OutputMode) {
+    let content = match mode {
+        OutputMode::PasteAtCursor => "paste",
+        OutputMode::CopyToClipboard => "clipboard",
+        OutputMode::BufferOnly => "buffer",
+    };
+    std::fs::write(path, format!("{content}\n")).expect("failed to write behaviour file");
+}
+
 /// Loads the saved shortcut keys from a file. Returns `None` if missing or empty.
 pub fn load_shortcut(path: &Path) -> Option<Vec<String>> {
     let content = match std::fs::read_to_string(path) {
