@@ -1,6 +1,6 @@
 [package]
 name = "mouthpipe"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "On-device speech-to-text for macOS — hold a key, speak, release, text appears at cursor"
 license = "MIT"
