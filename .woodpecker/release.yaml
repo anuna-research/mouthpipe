@@ -20,7 +20,13 @@ steps:
         export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=aarch64-apple-darwin23.5-clang
         export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
         export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_darwin="--sysroot=/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
-        export GGML_METAL=OFF
+        # Disable Accelerate/BLAS — macOS 14.5 SDK CoreText headers
+        # are incompatible with osxcross clang 14
+        cat > /tmp/disable-accelerate.cmake << 'CMEOF'
+        set(GGML_ACCELERATE OFF CACHE BOOL "" FORCE)
+        set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+        CMEOF
+        export CMAKE_PROJECT_INCLUDE=/tmp/disable-accelerate.cmake
         # Symlink osxcross ld64 as plain 'ld' so clang's linker driver finds it
         ln -sf aarch64-apple-darwin23.5-ld /tmp/osxcross/target/bin/ld
         cd -
@@ -46,7 +52,13 @@ steps:
         export CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=x86_64-apple-darwin23.5-clang
         export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
         export BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin="--sysroot=/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
-        export GGML_METAL=OFF
+        # Disable Accelerate/BLAS — macOS 14.5 SDK CoreText headers
+        # are incompatible with osxcross clang 14
+        cat > /tmp/disable-accelerate.cmake << 'CMEOF'
+        set(GGML_ACCELERATE OFF CACHE BOOL "" FORCE)
+        set(GGML_BLAS OFF CACHE BOOL "" FORCE)
+        CMEOF
+        export CMAKE_PROJECT_INCLUDE=/tmp/disable-accelerate.cmake
         # Symlink osxcross ld64 as plain 'ld' so clang's linker driver finds it
         ln -sf x86_64-apple-darwin23.5-ld /tmp/osxcross/target/bin/ld
         cd -
