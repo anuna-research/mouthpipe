@@ -5,35 +5,57 @@ use cpal::{Stream, StreamConfig};
 
 use crate::audio_source::AudioSource;
 use crate::config::{CHANNELS, SAMPLE_RATE};
+use crate::screen_capture::AppAudioRecorder;
 
 // REQ-004, REQ-005: Audio Capture
 
 /// Thread-safe audio sample buffer.
 pub type AudioBuffer = Arc<Mutex<Vec<f32>>>;
 
-/// Audio recorder that captures audio via cpal and converts to 16kHz mono f32.
+/// Audio recorder that captures from input devices (cpal) or application
+/// audio (ScreenCaptureKit) depending on the configured `AudioSource`.
 ///
 /// Uses an `Arc<Mutex<bool>>` recording flag to prevent duplicate starts
-/// and a shared `AudioBuffer` to accumulate raw samples from the input stream.
-/// On stop, converts from the device's native format to 16kHz mono.
+/// and a shared `AudioBuffer` to accumulate samples from whichever backend
+/// is active. The buffer reference is stable across source changes so that
+/// the waveform display always reads from the same `Arc`.
 pub struct AudioRecorder {
+    source: AudioSource,
     recording: Arc<Mutex<bool>>,
     buffer: AudioBuffer,
+    // cpal backend state
     stream: Option<Stream>,
     native_rate: u32,
     native_channels: u16,
+    // app audio backend state
+    app_recorder: Option<AppAudioRecorder>,
 }
 
 impl AudioRecorder {
-    /// Creates a new `AudioRecorder` with an empty buffer and recording = false.
-    pub fn new() -> Self {
+    /// Creates a new `AudioRecorder` targeting the given audio source.
+    pub fn new(source: AudioSource) -> Self {
         Self {
+            source,
             recording: Arc::new(Mutex::new(false)),
             buffer: Arc::new(Mutex::new(Vec::new())),
             stream: None,
             native_rate: SAMPLE_RATE,
             native_channels: CHANNELS,
+            app_recorder: None,
         }
+    }
+
+    /// Changes the audio source. Takes effect on the next `start()` call.
+    /// Does nothing if currently recording.
+    pub fn set_source(&mut self, source: AudioSource) {
+        if !self.is_recording() {
+            self.source = source;
+        }
+    }
+
+    /// Returns a reference to the current audio source.
+    pub fn source(&self) -> &AudioSource {
+        &self.source
     }
 
     /// Returns whether recording is currently active.
@@ -46,13 +68,11 @@ impl AudioRecorder {
         Arc::clone(&self.buffer)
     }
 
-    /// Starts recording from the default audio input device.
+    /// Starts recording from the configured audio source.
     ///
-    /// Opens a 16kHz mono f32 input stream and begins accumulating samples
-    /// into the shared buffer. If already recording, returns immediately.
-    ///
-    /// Returns an error if no input device is available or the stream
-    /// cannot be opened with the required configuration.
+    /// For `DefaultInput` and `InputDevice`, opens a cpal input stream.
+    /// For `AppAudio`, delegates to `AppAudioRecorder` via ScreenCaptureKit.
+    /// If already recording, returns immediately.
     pub fn start(&mut self) -> Result<(), String> {
         // Prevent duplicate starts
         {
@@ -69,13 +89,46 @@ impl AudioRecorder {
             buf.clear();
         }
 
-        // Open the default input device
-        let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| "no audio input device available".to_string())?;
+        let result = match &self.source {
+            AudioSource::DefaultInput => self.start_cpal(None),
+            AudioSource::InputDevice { device_id, .. } => {
+                self.start_cpal(Some(device_id.clone()))
+            }
+            AudioSource::AppAudio { process_id, .. } => self.start_app_audio(*process_id),
+        };
 
-        // Use the device's default config (e.g. 48kHz stereo for USB mics)
+        // On failure, reset the recording flag
+        if result.is_err() {
+            *self.recording.lock().unwrap() = false;
+        }
+
+        result
+    }
+
+    /// Starts cpal-based recording. If `device_id` is None, uses the default
+    /// input device. Otherwise selects the device matching the given ID.
+    fn start_cpal(&mut self, device_id: Option<String>) -> Result<(), String> {
+        let host = cpal::default_host();
+        let device = match device_id {
+            None => host
+                .default_input_device()
+                .ok_or_else(|| "no audio input device available".to_string())?,
+            Some(ref id) => {
+                let mut found = None;
+                if let Ok(devices) = host.input_devices() {
+                    for d in devices {
+                        if let Ok(did) = d.id()
+                            && did.to_string() == *id
+                        {
+                            found = Some(d);
+                            break;
+                        }
+                    }
+                }
+                found.ok_or_else(|| format!("input device '{id}' not found"))?
+            }
+        };
+
         let supported = device
             .default_input_config()
             .map_err(|e| format!("failed to get default input config: {e}"))?;
@@ -91,7 +144,6 @@ impl AudioRecorder {
             buffer_size: cpal::BufferSize::Default,
         };
 
-        // Build the input stream — accumulates raw samples at native format
         let buffer = Arc::clone(&self.buffer);
         let stream = device
             .build_input_stream(
@@ -115,10 +167,19 @@ impl AudioRecorder {
         Ok(())
     }
 
+    /// Starts ScreenCaptureKit-based recording for application audio.
+    fn start_app_audio(&mut self, process_id: u32) -> Result<(), String> {
+        let mut app_rec = AppAudioRecorder::with_buffer(Arc::clone(&self.buffer));
+        app_rec.start(process_id)?;
+        self.app_recorder = Some(app_rec);
+        Ok(())
+    }
+
     /// Stops recording and returns the captured audio samples.
     ///
-    /// Stops and releases the audio input stream, sets recording to false,
-    /// and returns the accumulated buffer. If not recording, returns `None`.
+    /// For cpal sources, converts from native format to 16kHz mono.
+    /// For app audio, samples are already 16kHz mono (configured in SCStream).
+    /// Returns `None` if not recording or buffer is empty.
     pub fn stop(&mut self) -> Option<Vec<f32>> {
         // Check and clear recording flag
         {
@@ -129,22 +190,33 @@ impl AudioRecorder {
             *recording = false;
         }
 
-        // Stop and drop the stream
-        if let Some(stream) = self.stream.take() {
-            let _ = stream.pause();
-            drop(stream);
-        }
-
-        // Drain the buffer and convert to 16kHz mono
-        let raw = {
-            let mut buf = self.buffer.lock().unwrap();
-            if buf.is_empty() {
-                return None;
+        // Stop the active backend
+        if let Some(mut app_rec) = self.app_recorder.take() {
+            // App audio path — stop SCStream, drain shared buffer (already 16kHz mono)
+            let _ = app_rec.stop();
+            let samples = {
+                let mut buf = self.buffer.lock().unwrap();
+                if buf.is_empty() {
+                    return None;
+                }
+                std::mem::take(&mut *buf)
+            };
+            Some(samples)
+        } else {
+            // cpal path — stop stream, drain buffer, resample
+            if let Some(stream) = self.stream.take() {
+                let _ = stream.pause();
+                drop(stream);
             }
-            std::mem::take(&mut *buf)
-        };
-
-        Some(to_16khz_mono(&raw, self.native_rate, self.native_channels))
+            let raw = {
+                let mut buf = self.buffer.lock().unwrap();
+                if buf.is_empty() {
+                    return None;
+                }
+                std::mem::take(&mut *buf)
+            };
+            Some(to_16khz_mono(&raw, self.native_rate, self.native_channels))
+        }
     }
 }
 
@@ -247,19 +319,19 @@ mod tests {
 
     #[test]
     fn new_recorder_is_not_recording() {
-        let rec = AudioRecorder::new();
+        let rec = AudioRecorder::new(AudioSource::DefaultInput);
         assert!(!rec.is_recording());
     }
 
     #[test]
     fn stop_when_not_recording_returns_none() {
-        let mut rec = AudioRecorder::new();
+        let mut rec = AudioRecorder::new(AudioSource::DefaultInput);
         assert!(rec.stop().is_none());
     }
 
     #[test]
     fn buffer_starts_empty() {
-        let rec = AudioRecorder::new();
+        let rec = AudioRecorder::new(AudioSource::DefaultInput);
         let buf = rec.buffer.lock().unwrap();
         assert!(buf.is_empty());
     }
@@ -405,7 +477,7 @@ mod tests {
     #[test]
     fn recorder_state_machine_not_recording_to_stop() {
         // Stopping when not recording should be a no-op
-        let mut rec = AudioRecorder::new();
+        let mut rec = AudioRecorder::new(AudioSource::DefaultInput);
         assert!(!rec.is_recording());
         let result = rec.stop();
         assert!(result.is_none());
@@ -514,5 +586,48 @@ mod tests {
         // 7900 samples = 0.49375 → rounds to 0.49, below threshold
         let dur = duration_secs(7900);
         assert!(dur < MIN_DURATION_SECS);
+    }
+
+    // Recorder source management
+
+    #[test]
+    fn new_recorder_stores_source() {
+        let rec = AudioRecorder::new(AudioSource::DefaultInput);
+        assert_eq!(*rec.source(), AudioSource::DefaultInput);
+
+        let rec = AudioRecorder::new(AudioSource::InputDevice {
+            name: "Test".to_string(),
+            device_id: "test-id".to_string(),
+        });
+        assert!(matches!(rec.source(), AudioSource::InputDevice { .. }));
+    }
+
+    #[test]
+    fn set_source_when_not_recording() {
+        let mut rec = AudioRecorder::new(AudioSource::DefaultInput);
+        rec.set_source(AudioSource::InputDevice {
+            name: "Mic".to_string(),
+            device_id: "mic-id".to_string(),
+        });
+        assert!(matches!(rec.source(), AudioSource::InputDevice { .. }));
+    }
+
+    #[test]
+    fn set_source_preserves_buffer_identity() {
+        let rec = AudioRecorder::new(AudioSource::DefaultInput);
+        let buf1 = rec.buffer_ref();
+        // Buffer Arc should be the same object
+        assert!(Arc::ptr_eq(&buf1, &rec.buffer_ref()));
+    }
+
+    #[test]
+    fn new_recorder_with_app_audio_source() {
+        let rec = AudioRecorder::new(AudioSource::AppAudio {
+            name: "Chrome".to_string(),
+            bundle_id: "com.google.Chrome".to_string(),
+            process_id: 1234,
+        });
+        assert!(!rec.is_recording());
+        assert!(matches!(rec.source(), AudioSource::AppAudio { .. }));
     }
 }

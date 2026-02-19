@@ -116,6 +116,13 @@ pub struct AppAudioRecorder {
     _output_handler: Option<objc2::rc::Retained<stream_output::AudioOutputHandler>>,
 }
 
+// SAFETY: AppAudioRecorder is only accessed behind a Mutex in AudioRecorder.
+// SCStream and AudioOutputHandler are Objective-C objects that are safe to
+// send across threads — ScreenCaptureKit dispatches callbacks to a serial
+// queue and we never access the stream without holding the Mutex lock.
+#[cfg(target_os = "macos")]
+unsafe impl Send for AppAudioRecorder {}
+
 #[cfg(not(target_os = "macos"))]
 pub struct AppAudioRecorder {
     recording: std::sync::Arc<std::sync::Mutex<bool>>,
@@ -129,6 +136,19 @@ impl AppAudioRecorder {
         Self {
             recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
             buffer: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            stream: None,
+            _output_handler: None,
+        }
+    }
+
+    /// Creates a new `AppAudioRecorder` using an externally-provided buffer.
+    ///
+    /// This allows the caller to share a single buffer across different
+    /// recording backends (e.g. for waveform display).
+    pub fn with_buffer(buffer: AudioBuffer) -> Self {
+        Self {
+            recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
+            buffer,
             stream: None,
             _output_handler: None,
         }
@@ -370,6 +390,13 @@ impl AppAudioRecorder {
         Self {
             recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
             buffer: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn with_buffer(buffer: AudioBuffer) -> Self {
+        Self {
+            recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
+            buffer,
         }
     }
 

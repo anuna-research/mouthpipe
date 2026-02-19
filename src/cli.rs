@@ -161,7 +161,9 @@ fn listen_mode(key_flag: Option<&str>) -> i32 {
     spawn_model_loader(Arc::clone(&model), tx.clone());
 
     // Shared state for recording
-    let recorder = Arc::new(Mutex::new(AudioRecorder::new()));
+    // Load persisted audio source, fall back to default input
+    let audio_source = config::load_audio_source(&config::audio_source_path());
+    let recorder = Arc::new(Mutex::new(AudioRecorder::new(audio_source)));
     let audio_buf = recorder.lock().unwrap().buffer_ref();
     let popup_active = Arc::new(AtomicBool::new(false));
     let output_mode = Arc::new(AtomicU8::new(
