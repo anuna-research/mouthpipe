@@ -1137,7 +1137,11 @@ dependencies = [
  "crossterm 0.29.0",
  "ctrlc",
  "dirs",
+ "dispatch2",
  "hound",
+ "objc2",
+ "objc2-core-audio-types",
+ "objc2-core-media",
  "objc2-foundation",
  "objc2-screen-capture-kit",
  "ratatui",
@@ -1350,6 +1354,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d"
 dependencies = [
  "bitflags 2.11.0",
+ "block2",
  "dispatch2",
  "objc2",
  "objc2-core-audio",

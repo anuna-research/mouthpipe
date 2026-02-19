@@ -1,11 +1,12 @@
 #![allow(dead_code)]
 
-//! ScreenCaptureKit application audio enumeration (REQ-021).
+//! ScreenCaptureKit application audio enumeration and capture.
 //!
 //! Provides `enumerate_app_audio_sources()` which lists running applications
-//! that can produce audio, using Apple's ScreenCaptureKit framework.
-//! Only available on macOS 13.0 (Ventura) or later.
+//! that can produce audio, and `AppAudioRecorder` which captures audio from
+//! a specific application via SCStream. Only available on macOS 13.0+.
 
+use crate::audio::AudioBuffer;
 use crate::audio_source::AudioSource;
 
 /// Enumerates running applications via ScreenCaptureKit (REQ-021).
@@ -96,6 +97,386 @@ fn enumerate_macos() -> Vec<AudioSource> {
     rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
 }
 
+// ---------------------------------------------------------------------------
+// AppAudioRecorder — SCStream-based application audio capture
+// ---------------------------------------------------------------------------
+
+/// Audio recorder that captures a specific application's audio via SCStream.
+///
+/// Creates an SCContentFilter targeting the app by process ID, configures
+/// SCStreamConfiguration for 16kHz mono audio, and uses an SCStreamOutput
+/// delegate to accumulate PCM samples into a shared AudioBuffer.
+/// Start/stop lifecycle mirrors cpal-based AudioRecorder.
+#[cfg(target_os = "macos")]
+pub struct AppAudioRecorder {
+    recording: std::sync::Arc<std::sync::Mutex<bool>>,
+    buffer: AudioBuffer,
+    stream: Option<objc2::rc::Retained<objc2_screen_capture_kit::SCStream>>,
+    /// Keep the output handler alive for the lifetime of the stream.
+    _output_handler: Option<objc2::rc::Retained<stream_output::AudioOutputHandler>>,
+}
+
+#[cfg(not(target_os = "macos"))]
+pub struct AppAudioRecorder {
+    recording: std::sync::Arc<std::sync::Mutex<bool>>,
+    buffer: AudioBuffer,
+}
+
+#[cfg(target_os = "macos")]
+impl AppAudioRecorder {
+    /// Creates a new `AppAudioRecorder` with an empty buffer.
+    pub fn new() -> Self {
+        Self {
+            recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
+            buffer: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            stream: None,
+            _output_handler: None,
+        }
+    }
+
+    /// Returns whether recording is currently active.
+    pub fn is_recording(&self) -> bool {
+        *self.recording.lock().unwrap()
+    }
+
+    /// Returns a clone of the audio buffer Arc.
+    pub fn buffer_ref(&self) -> AudioBuffer {
+        std::sync::Arc::clone(&self.buffer)
+    }
+
+    /// Starts capturing audio from the application with the given process ID.
+    ///
+    /// Enumerates shareable content, finds the app and a display, creates
+    /// an SCContentFilter, configures for 16kHz mono, and starts the stream.
+    /// Returns an error if the app cannot be found or the stream fails to start.
+    pub fn start(&mut self, process_id: u32) -> Result<(), String> {
+        use block2::RcBlock;
+        use objc2::rc::Retained;
+        use objc2::runtime::ProtocolObject;
+        use objc2::AnyThread;
+        use objc2_foundation::{NSArray, NSError, NSProcessInfo};
+        use objc2_screen_capture_kit::{
+            SCContentFilter, SCRunningApplication, SCShareableContent, SCStream,
+            SCStreamConfiguration, SCStreamOutputType, SCWindow,
+        };
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // Prevent duplicate starts
+        {
+            let mut recording = self.recording.lock().unwrap();
+            if *recording {
+                return Ok(());
+            }
+            *recording = true;
+        }
+
+        // Clear the buffer
+        {
+            let mut buf = self.buffer.lock().unwrap();
+            buf.clear();
+        }
+
+        // Check macOS 13+
+        let version = NSProcessInfo::processInfo().operatingSystemVersion();
+        if version.majorVersion < 13 {
+            *self.recording.lock().unwrap() = false;
+            return Err("macOS 13+ required for app audio capture".to_string());
+        }
+
+        // Enumerate shareable content to find the target app and a display
+        let (tx, rx) = mpsc::channel();
+        let block = RcBlock::new(
+            move |content: *mut SCShareableContent, error: *mut NSError| {
+                if content.is_null() || !error.is_null() {
+                    let _ = tx.send(None);
+                    return;
+                }
+                let _ = tx.send(Some(unsafe { Retained::retain(content).unwrap() }));
+            },
+        );
+        unsafe {
+            SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+                false,
+                true,
+                &block,
+            );
+        }
+
+        let content = rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "timed out enumerating shareable content".to_string())?
+            .ok_or_else(|| "failed to get shareable content".to_string())?;
+
+        // Find the target app by process ID
+        let apps = unsafe { content.applications() };
+        let target_app: Option<Retained<SCRunningApplication>> =
+            apps.iter().find_map(|app: Retained<SCRunningApplication>| {
+                let pid = unsafe { app.processID() };
+                if pid as u32 == process_id {
+                    Some(app)
+                } else {
+                    None
+                }
+            });
+        let target_app =
+            target_app.ok_or_else(|| format!("app with PID {process_id} not found"))?;
+
+        // Get the first display
+        let displays = unsafe { content.displays() };
+        let display = displays.iter().next();
+        let display = match display {
+            Some(d) => d,
+            None => {
+                *self.recording.lock().unwrap() = false;
+                return Err("no displays found".to_string());
+            }
+        };
+
+        // Create content filter: capture the display including only the target app
+        let app_array = NSArray::from_retained_slice(&[target_app]);
+        let empty_windows: Retained<NSArray<SCWindow>> = NSArray::new();
+        let filter = unsafe {
+            SCContentFilter::initWithDisplay_includingApplications_exceptingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &app_array,
+                &empty_windows,
+            )
+        };
+
+        // Configure for 16kHz mono audio, minimal video
+        let config = unsafe {
+            let config = SCStreamConfiguration::new();
+            config.setCapturesAudio(true);
+            config.setSampleRate(crate::config::SAMPLE_RATE as isize);
+            config.setChannelCount(crate::config::CHANNELS as isize);
+            config.setExcludesCurrentProcessAudio(true);
+            // Minimize video overhead (can't fully disable)
+            config.setWidth(2);
+            config.setHeight(2);
+            config
+        };
+
+        // Create output handler
+        let handler = stream_output::AudioOutputHandler::new(self.buffer.clone());
+
+        // Create the stream (no delegate needed)
+        let stream = unsafe {
+            SCStream::initWithFilter_configuration_delegate(
+                SCStream::alloc(),
+                &filter,
+                &config,
+                None,
+            )
+        };
+
+        // Add the output handler on a serial dispatch queue
+        let queue = dispatch2::DispatchQueue::new(
+            "com.mouthpipe.app-audio",
+            dispatch2::DispatchQueueAttr::SERIAL,
+        );
+        let output_proto = ProtocolObject::from_ref(&*handler);
+        unsafe {
+            stream
+                .addStreamOutput_type_sampleHandlerQueue_error(
+                    output_proto,
+                    SCStreamOutputType::Audio,
+                    Some(&queue),
+                )
+                .map_err(|e| format!("failed to add stream output: {e}"))?;
+        }
+
+        // Start capture synchronously via completion handler
+        let (start_tx, start_rx) = mpsc::channel();
+        let start_block = RcBlock::new(move |error: *mut NSError| {
+            if error.is_null() {
+                let _ = start_tx.send(Ok(()));
+            } else {
+                let msg = unsafe { (*error).localizedDescription() }.to_string();
+                let _ = start_tx.send(Err(msg));
+            }
+        });
+        unsafe {
+            stream.startCaptureWithCompletionHandler(Some(&start_block));
+        }
+
+        start_rx
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "timed out starting capture".to_string())?
+            .map_err(|e| format!("failed to start capture: {e}"))?;
+
+        self.stream = Some(stream);
+        self._output_handler = Some(handler);
+        Ok(())
+    }
+
+    /// Stops recording and returns the captured 16kHz mono f32 audio samples.
+    ///
+    /// Stops the SCStream, drains the buffer, and returns the accumulated
+    /// samples. Returns `None` if not recording.
+    pub fn stop(&mut self) -> Option<Vec<f32>> {
+        use block2::RcBlock;
+        use objc2_foundation::NSError;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // Check and clear recording flag
+        {
+            let mut recording = self.recording.lock().unwrap();
+            if !*recording {
+                return None;
+            }
+            *recording = false;
+        }
+
+        // Stop the stream
+        if let Some(ref stream) = self.stream {
+            let (stop_tx, stop_rx) = mpsc::channel();
+            let stop_block = RcBlock::new(move |error: *mut NSError| {
+                if error.is_null() {
+                    let _ = stop_tx.send(Ok(()));
+                } else {
+                    let _ = stop_tx.send(Err(()));
+                }
+            });
+            unsafe {
+                stream.stopCaptureWithCompletionHandler(Some(&stop_block));
+            }
+            // Wait for stop to complete
+            let _ = stop_rx.recv_timeout(Duration::from_secs(5));
+        }
+
+        // Drop stream and handler
+        self.stream = None;
+        self._output_handler = None;
+
+        // Drain the buffer
+        let samples = {
+            let mut buf = self.buffer.lock().unwrap();
+            if buf.is_empty() {
+                return None;
+            }
+            std::mem::take(&mut *buf)
+        };
+
+        Some(samples)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl AppAudioRecorder {
+    pub fn new() -> Self {
+        Self {
+            recording: std::sync::Arc::new(std::sync::Mutex::new(false)),
+            buffer: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn is_recording(&self) -> bool {
+        *self.recording.lock().unwrap()
+    }
+
+    pub fn buffer_ref(&self) -> AudioBuffer {
+        std::sync::Arc::clone(&self.buffer)
+    }
+
+    pub fn start(&mut self, _process_id: u32) -> Result<(), String> {
+        Err("app audio capture requires macOS".to_string())
+    }
+
+    pub fn stop(&mut self) -> Option<Vec<f32>> {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SCStreamOutput delegate implementation (macOS only)
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+mod stream_output {
+    use crate::audio::AudioBuffer;
+    use objc2::define_class;
+    use objc2::rc::Retained;
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::{AnyThread, DefinedClass};
+    use objc2_core_media::CMSampleBuffer;
+    use objc2_foundation::NSObject;
+    use objc2_screen_capture_kit::{SCStream, SCStreamOutput, SCStreamOutputType};
+
+    #[derive(Debug)]
+    pub struct AudioOutputIvars {
+        buffer: AudioBuffer,
+    }
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "MouthpipeAudioOutputHandler"]
+        #[ivars = AudioOutputIvars]
+        #[derive(Debug)]
+        pub struct AudioOutputHandler;
+
+        unsafe impl NSObjectProtocol for AudioOutputHandler {}
+
+        unsafe impl SCStreamOutput for AudioOutputHandler {
+            #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
+            fn stream_did_output_sample_buffer(
+                &self,
+                _stream: &SCStream,
+                sample_buffer: &CMSampleBuffer,
+                r#type: SCStreamOutputType,
+            ) {
+                // Only handle audio buffers
+                if r#type != SCStreamOutputType::Audio {
+                    return;
+                }
+
+                if let Some(samples) = extract_f32_samples(sample_buffer) {
+                    let mut buf = self.ivars().buffer.lock().unwrap();
+                    buf.extend_from_slice(&samples);
+                }
+            }
+        }
+    );
+
+    impl AudioOutputHandler {
+        pub fn new(buffer: AudioBuffer) -> Retained<Self> {
+            let this = Self::alloc().set_ivars(AudioOutputIvars { buffer });
+            unsafe { objc2::msg_send![super(this), init] }
+        }
+    }
+
+    /// Extracts f32 PCM samples from a CMSampleBuffer using the block buffer.
+    fn extract_f32_samples(sample_buffer: &CMSampleBuffer) -> Option<Vec<f32>> {
+        unsafe {
+            let block_buffer = sample_buffer.data_buffer()?;
+
+            let mut total_length: usize = 0;
+            let mut data_ptr: *mut std::ffi::c_char = std::ptr::null_mut();
+
+            let status = block_buffer.data_pointer(
+                0,
+                std::ptr::null_mut(),
+                &mut total_length,
+                &mut data_ptr,
+            );
+
+            if status != 0 || data_ptr.is_null() || total_length == 0 {
+                return None;
+            }
+
+            let num_samples = total_length / std::mem::size_of::<f32>();
+            if num_samples == 0 {
+                return None;
+            }
+
+            let samples = std::slice::from_raw_parts(data_ptr as *const f32, num_samples);
+            Some(samples.to_vec())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +538,50 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "results should be sorted alphabetically");
+    }
+
+    // AppAudioRecorder state management tests
+
+    #[test]
+    fn app_recorder_new_is_not_recording() {
+        let rec = AppAudioRecorder::new();
+        assert!(!rec.is_recording());
+    }
+
+    #[test]
+    fn app_recorder_stop_when_not_recording_returns_none() {
+        let mut rec = AppAudioRecorder::new();
+        assert!(rec.stop().is_none());
+    }
+
+    #[test]
+    fn app_recorder_buffer_starts_empty() {
+        let rec = AppAudioRecorder::new();
+        let buf = rec.buffer_ref();
+        assert!(buf.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn app_recorder_buffer_accumulates() {
+        let rec = AppAudioRecorder::new();
+        let buf = rec.buffer_ref();
+        {
+            let mut b = buf.lock().unwrap();
+            b.extend_from_slice(&[0.1, 0.2, 0.3]);
+        }
+        {
+            let mut b = buf.lock().unwrap();
+            b.extend_from_slice(&[0.4, 0.5]);
+        }
+        let b = buf.lock().unwrap();
+        assert_eq!(b.len(), 5);
+    }
+
+    #[test]
+    fn app_recorder_stop_clears_recording_flag() {
+        let mut rec = AppAudioRecorder::new();
+        // Not recording, stop should be no-op
+        rec.stop();
+        assert!(!rec.is_recording());
     }
 }
