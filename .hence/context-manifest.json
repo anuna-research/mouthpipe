@@ -1,18 +1,24 @@
 {
-  "task_id": "audio-source-persistence",
+  "task_id": "input-device-enumeration",
   "token_budget": 8000,
   "tokens_used": 620,
   "elements_selected": [
     {
       "source": "plan-meta/description",
-      "content": "Implement save_audio_source and load_audio_source in src/config.rs. Persist to ~/.blurt/audio_source.json. Load returns DefaultInput on missing/malformed file. Do not persist process_id for AppAudio (match by bundle_id on reload).",
-      "token_cost": 57,
+      "content": "Implement enumerate_input_devices() using cpal host.input_devices(). Always include 'Default input' as first entry. Filter out devices with empty names. Enumerate fresh each time popup opens.",
+      "token_cost": 47,
       "priority": "PlanMeta"
     },
     {
       "source": "memory/episodic/task-audio-source-types-changes",
       "content": "Modified 2 files (+244, -0): src/audio_source.rs, src/main.rs",
       "token_cost": 15,
+      "priority": "AgentMemory"
+    },
+    {
+      "source": "memory/episodic/task-audio-source-persistence-changes",
+      "content": "Modified 1 files (+119, -0): src/config.rs",
+      "token_cost": 10,
       "priority": "AgentMemory"
     },
     {
@@ -23,5 +29,5 @@
     }
   ],
   "elements_excluded": [],
-  "constructed_at": "2026-02-19T01:36:05Z"
+  "constructed_at": "2026-02-19T01:39:04Z"
 }
