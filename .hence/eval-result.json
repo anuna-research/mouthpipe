@@ -3,22 +3,26 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 1,
-    "insertions": 61,
-    "deletions": 0,
+    "files_changed": 5,
+    "insertions": 270,
+    "deletions": 5,
     "file_list": [
-      "src/audio.rs"
+      ".hence/context-manifest.json",
+      "Cargo.lock",
+      "Cargo.toml",
+      "src/main.rs",
+      "src/screen_capture.rs"
     ],
-    "dirty_files": 1
+    "dirty_files": 0
   },
   "learnings": [
     {
-      "key": "task-input-device-enumeration-changes",
-      "content": "Modified 1 files (+61, -0): src/audio.rs",
+      "key": "task-screencapturekit-enumeration-changes",
+      "content": "Modified 5 files (+270, -5): .hence/context-manifest.json, Cargo.lock, Cargo.toml, src/main.rs, src/screen_capture.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/input-device-enumeration-v1",
-  "evaluated_at": "2026-02-19T01:43:46Z"
+  "branch_name": "hence/screencapturekit-enumeration-v1",
+  "evaluated_at": "2026-02-19T01:55:59Z"
 }
