@@ -1,8 +1,22 @@
 # mouthpipe
 
-On-device speech-to-text for macOS Apple Silicon. Hold right Command, speak, release — transcribed text is pasted at your cursor.
+On-device speech-to-text for macOS. Hold a key, speak, release — transcribed text is pasted at your cursor.
 
-Powered by [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (Metal-accelerated) with zero cloud dependencies. All transcription happens locally on your Mac.
+Powered by [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (Metal-accelerated) with zero cloud dependencies. All processing happens locally on your Mac.
+
+## Features
+
+- **Hold-to-record** — hold your shortcut key, speak, release. Transcribed text is pasted instantly at your cursor position.
+- **Fully local** — runs entirely on-device using whisper.cpp with Metal acceleration. No network calls, no API keys, no cloud.
+- **Single binary** — one static executable, no runtime dependencies. Install and go.
+- **Live TUI** — full-screen terminal interface with waveform visualizer, status indicators, and transcription history.
+- **Configurable shortcut** — press `s` in the TUI to choose your trigger key (right/left Command, Control, or Option).
+- **Output modes** — press `b` to switch between paste-at-cursor, copy-to-clipboard, or buffer-only.
+- **Audio source selection** — press `a` to pick your input device (built-in mic, USB mic, etc.).
+- **Custom vocabulary** — add domain-specific words to improve recognition accuracy. Fed to Whisper as an initial prompt.
+- **Transcription history** — press `h` to browse, copy, or delete past transcriptions. Full log stored as JSONL.
+- **Hallucination filtering** — automatically detects and suppresses common Whisper hallucinations (silence loops, repetitive output).
+- **Themes** — ocean (default) and vapor color themes.
 
 ## Install
 
@@ -23,36 +37,32 @@ cp target/release/mouthpipe /usr/local/bin/
 ## Setup
 
 1. **Accessibility permission** — System Settings > Privacy & Security > Accessibility. Grant access to your terminal app.
-
 2. **Microphone permission** — Granted automatically on first recording.
-
-3. **Whisper model** — Downloaded automatically on first run (~1.5 GB). Stored at `~/.mouthpipe/models/ggml-large-v3-turbo.bin`.
+3. **Whisper model** — Downloaded automatically on first run (~1.5 GB). Stored at `~/.mouthpipe/models/`.
 
 ## Usage
 
 ```bash
-mouthpipe              # Start listening (hold right ⌘ to record)
-mouthpipe add <word>   # Add word to custom vocabulary
-mouthpipe rm <word>    # Remove word from vocabulary
-mouthpipe vocab        # List vocabulary words
-mouthpipe log          # Show transcription history
-mouthpipe --version    # Show version
-mouthpipe --help       # Show help
+mouthpipe                      # Start listening
+mouthpipe --key <key>          # Set shortcut key and start (e.g. --key ctrl)
+mouthpipe add <word/phrase>    # Add to custom vocabulary
+mouthpipe rm <word/phrase>     # Remove from vocabulary
+mouthpipe vocab                # List vocabulary words
+mouthpipe log [-n N]           # Show recent transcriptions (default 20)
+mouthpipe --version            # Show version
+mouthpipe help                 # Show help
 ```
 
-Hold the **right Command key** to record, release to transcribe. The transcribed text is automatically pasted at your cursor position.
+### TUI Keyboard Shortcuts
 
-## Custom Vocabulary
-
-Add domain-specific words to improve transcription accuracy:
-
-```bash
-mouthpipe add Kubernetes
-mouthpipe add PostgreSQL
-mouthpipe vocab
-```
-
-Words are stored in `~/.mouthpipe/vocab.txt` (one per line) and fed to Whisper as an initial prompt.
+| Key | Action |
+|-----|--------|
+| `s` | Change trigger shortcut |
+| `v` | Manage vocabulary |
+| `b` | Change output behaviour |
+| `a` | Select audio source |
+| `h` | Browse transcription history |
+| `Ctrl+C` | Quit |
 
 ## Data Directory
 
@@ -62,8 +72,10 @@ All data is stored in `~/.mouthpipe/`:
 |------|---------|
 | `models/ggml-large-v3-turbo.bin` | Whisper model (GGML format) |
 | `mouthpipes.jsonl` | Transcription log |
-| `audio/` | Recorded WAV files |
-| `vocab.txt` | Custom vocabulary |
+| `audio/` | Recorded WAV files (16kHz mono 16-bit PCM) |
+| `vocab.txt` | Custom vocabulary (one word per line) |
+| `shortcut.txt` | Saved trigger key |
+| `behaviour.txt` | Saved output mode |
 
 ## Requirements
 
