@@ -6,7 +6,7 @@ steps:
   - name: build-macos-arm64
     image: rust:1-bookworm
     commands:
-      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev
+      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev libclang-dev
       - rustup target add aarch64-apple-darwin
       - |
         [ -d /tmp/osxcross ] || git clone https://github.com/tpoechtrager/osxcross /tmp/osxcross
@@ -16,9 +16,13 @@ steps:
         export PATH="/tmp/osxcross/target/bin:$PATH"
         export CC_aarch64_apple_darwin=aarch64-apple-darwin23.5-clang
         export CXX_aarch64_apple_darwin=aarch64-apple-darwin23.5-clang++
+        export AR_aarch64_apple_darwin=aarch64-apple-darwin23.5-ar
         export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=aarch64-apple-darwin23.5-clang
         export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
+        export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_darwin="--sysroot=/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
         export GGML_METAL=OFF
+        # Symlink osxcross ld64 as plain 'ld' so clang's linker driver finds it
+        ln -sf aarch64-apple-darwin23.5-ld /tmp/osxcross/target/bin/ld
         cd -
         cargo build --release --target aarch64-apple-darwin
         mkdir -p dist
@@ -28,7 +32,7 @@ steps:
   - name: build-macos-x86_64
     image: rust:1-bookworm
     commands:
-      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev
+      - apt-get update && apt-get install -y clang cmake pkg-config libxml2-dev libssl-dev lzma-dev libbz2-dev libclang-dev
       - rustup target add x86_64-apple-darwin
       - |
         [ -d /tmp/osxcross ] || git clone https://github.com/tpoechtrager/osxcross /tmp/osxcross
@@ -38,9 +42,13 @@ steps:
         export PATH="/tmp/osxcross/target/bin:$PATH"
         export CC_x86_64_apple_darwin=x86_64-apple-darwin23.5-clang
         export CXX_x86_64_apple_darwin=x86_64-apple-darwin23.5-clang++
+        export AR_x86_64_apple_darwin=x86_64-apple-darwin23.5-ar
         export CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=x86_64-apple-darwin23.5-clang
         export CMAKE_OSX_SYSROOT="/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
+        export BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_darwin="--sysroot=/tmp/osxcross/target/SDK/MacOSX14.5.sdk"
         export GGML_METAL=OFF
+        # Symlink osxcross ld64 as plain 'ld' so clang's linker driver finds it
+        ln -sf x86_64-apple-darwin23.5-ld /tmp/osxcross/target/bin/ld
         cd -
         cargo build --release --target x86_64-apple-darwin
         mkdir -p dist
