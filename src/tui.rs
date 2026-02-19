@@ -190,7 +190,7 @@ pub struct App {
     pub shortcut_display: String,
     pub model_name: String,
     pub error: Option<String>,
-    pub ring_copied: Option<String>,
+    pub status_msg: Option<String>,
     pub version: String,
     pub waveform: Vec<f32>,
     pub behaviour_display: String,
@@ -219,7 +219,7 @@ impl App {
             shortcut_display,
             model_name,
             error: None,
-            ring_copied: None,
+            status_msg: None,
             version,
             waveform: Vec::new(),
             behaviour_display,
@@ -308,7 +308,12 @@ pub fn run_app(
                             && let Some(text) = ring.selected_text()
                         {
                             let _ = crate::clipboard::copy_text(text);
-                            app.ring_copied = Some(text.to_string());
+                            let preview = if text.len() > 50 {
+                                format!("{}...", &text[..50])
+                            } else {
+                                text.to_string()
+                            };
+                            app.status_msg = Some(format!("copied \"{preview}\""));
                         }
                         app.ring = None;
                         popup_active.store(false, Ordering::SeqCst);
@@ -337,7 +342,7 @@ pub fn run_app(
                             s.extend(keys);
                         }
                         app.shortcut_display = display.clone();
-                        app.ring_copied = Some(format!("shortcut set — {display}"));
+                        app.status_msg = Some(format!("shortcut set — {display}"));
                         popup_active.store(false, Ordering::SeqCst);
                     }
                     KeyCode::Esc => {
@@ -417,7 +422,7 @@ pub fn run_app(
                         config::save_behaviour(&config::behaviour_path(), mode);
                         output_mode.store(mode as u8, Ordering::SeqCst);
                         app.behaviour_display = label.to_string();
-                        app.ring_copied = Some(format!("behaviour set — {label}"));
+                        app.status_msg = Some(format!("behaviour set — {label}"));
                         popup_active.store(false, Ordering::SeqCst);
                     }
                     KeyCode::Esc => {
@@ -507,7 +512,7 @@ pub fn run_app(
                         app.error = None;
                         // Clear ring copied message on new status change
                         if status != Status::Ready {
-                            app.ring_copied = None;
+                            app.status_msg = None;
                         }
                     }
                     AppEvent::Transcription { text, latency_ms } => {
@@ -517,7 +522,7 @@ pub fn run_app(
                         // Recalculate avg_wpm is complex; just update count for display
                         app.activity.push(ActivityEntry { text, latency_ms });
                         app.status = Status::Ready;
-                        app.ring_copied = None;
+                        app.status_msg = None;
                     }
                     AppEvent::Error(msg) => {
                         app.error = Some(msg);
@@ -719,13 +724,8 @@ fn draw_status(
             (frame.to_string(), "Loading...".to_string(), accent)
         }
         Status::Ready => {
-            if let Some(ref copied) = app.ring_copied {
-                let preview = if copied.len() > 50 {
-                    format!("{}...", &copied[..50])
-                } else {
-                    copied.clone()
-                };
-                ("✓".to_string(), format!("copied \"{}\"", preview), ok)
+            if let Some(ref msg) = app.status_msg {
+                ("✓".to_string(), msg.clone(), ok)
             } else {
                 ("●".to_string(), "Ready".to_string(), ok)
             }
