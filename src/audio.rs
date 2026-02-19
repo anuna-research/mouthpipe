@@ -193,16 +193,9 @@ impl AudioRecorder {
 
         // Stop the active backend
         if let Some(mut app_rec) = self.app_recorder.take() {
-            // App audio path — stop SCStream, drain shared buffer (already 16kHz mono)
-            let _ = app_rec.stop();
-            let samples = {
-                let mut buf = self.buffer.lock().unwrap();
-                if buf.is_empty() {
-                    return None;
-                }
-                std::mem::take(&mut *buf)
-            };
-            Some(samples)
+            // App audio path — stop SCStream and return its drained buffer
+            // (already 16kHz mono, no resampling needed)
+            app_rec.stop()
         } else {
             // cpal path — stop stream, drain buffer, resample
             if let Some(stream) = self.stream.take() {

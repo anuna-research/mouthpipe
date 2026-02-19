@@ -393,7 +393,10 @@ fn stop_recording(
     // Main lock released here
 
     // Phase 2: audio processing (outside main lock)
-    let Some(samples) = samples else { return };
+    let Some(samples) = samples else {
+        let _ = tx.send(AppEvent::StatusChange(Status::Ready));
+        return;
+    };
 
     // Play off sound
     sound::play_off();
