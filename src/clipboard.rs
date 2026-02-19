@@ -70,6 +70,7 @@ mod tests {
 
     // Single test to avoid clipboard races — tests run in parallel and share the system clipboard.
     #[test]
+    #[cfg(target_os = "macos")]
     fn pbcopy_pbpaste_round_trip() {
         let original = pbpaste().expect("pbpaste should succeed");
 
