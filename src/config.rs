@@ -20,46 +20,46 @@ pub const MODEL_FILENAME: &str = "ggml-large-v3-turbo.bin";
 pub const MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin";
 
-/// Returns the base blurt directory: `~/.blurt/`.
-pub fn blurt_dir() -> PathBuf {
+/// Returns the base mouthpipe directory: `~/.mouthpipe/`.
+pub fn mouthpipe_dir() -> PathBuf {
     dirs::home_dir()
         .expect("could not determine home directory")
-        .join(".blurt")
+        .join(".mouthpipe")
 }
 
-/// Returns the JSONL log path: `~/.blurt/blurts.jsonl`.
+/// Returns the JSONL log path: `~/.mouthpipe/mouthpipes.jsonl`.
 pub fn jsonl_path() -> PathBuf {
-    blurt_dir().join("blurts.jsonl")
+    mouthpipe_dir().join("mouthpipes.jsonl")
 }
 
-/// Returns the audio directory: `~/.blurt/audio/`.
+/// Returns the audio directory: `~/.mouthpipe/audio/`.
 pub fn audio_dir() -> PathBuf {
-    blurt_dir().join("audio")
+    mouthpipe_dir().join("audio")
 }
 
-/// Returns the vocab file path: `~/.blurt/vocab.txt`.
+/// Returns the vocab file path: `~/.mouthpipe/vocab.txt`.
 pub fn vocab_path() -> PathBuf {
-    blurt_dir().join("vocab.txt")
+    mouthpipe_dir().join("vocab.txt")
 }
 
-/// Returns the models directory: `~/.blurt/models/`.
+/// Returns the models directory: `~/.mouthpipe/models/`.
 pub fn models_dir() -> PathBuf {
-    blurt_dir().join("models")
+    mouthpipe_dir().join("models")
 }
 
-/// Returns the model file path: `~/.blurt/models/ggml-large-v3-turbo.bin`.
+/// Returns the model file path: `~/.mouthpipe/models/ggml-large-v3-turbo.bin`.
 pub fn model_path() -> PathBuf {
     models_dir().join(MODEL_FILENAME)
 }
 
-/// Returns the shortcut file path: `~/.blurt/shortcut.txt`.
+/// Returns the shortcut file path: `~/.mouthpipe/shortcut.txt`.
 pub fn shortcut_path() -> PathBuf {
-    blurt_dir().join("shortcut.txt")
+    mouthpipe_dir().join("shortcut.txt")
 }
 
-/// Returns the behaviour file path: `~/.blurt/behaviour.txt`.
+/// Returns the behaviour file path: `~/.mouthpipe/behaviour.txt`.
 pub fn behaviour_path() -> PathBuf {
-    blurt_dir().join("behaviour.txt")
+    mouthpipe_dir().join("behaviour.txt")
 }
 
 /// Output mode after transcription.
@@ -144,12 +144,12 @@ pub fn resolve_shortcut(flag_value: Option<&str>) -> Vec<String> {
 
 // REQ-002: Directory Management
 
-/// Creates `~/.blurt/`, `~/.blurt/audio/`, and `~/.blurt/models/` if they do not exist.
+/// Creates `~/.mouthpipe/`, `~/.mouthpipe/audio/`, and `~/.mouthpipe/models/` if they do not exist.
 /// Idempotent — safe to call multiple times.
 pub fn ensure_dirs() {
-    std::fs::create_dir_all(blurt_dir()).expect("failed to create ~/.blurt/");
-    std::fs::create_dir_all(audio_dir()).expect("failed to create ~/.blurt/audio/");
-    std::fs::create_dir_all(models_dir()).expect("failed to create ~/.blurt/models/");
+    std::fs::create_dir_all(mouthpipe_dir()).expect("failed to create ~/.mouthpipe/");
+    std::fs::create_dir_all(audio_dir()).expect("failed to create ~/.mouthpipe/audio/");
+    std::fs::create_dir_all(models_dir()).expect("failed to create ~/.mouthpipe/models/");
 }
 
 // REQ-003: Theme System
@@ -252,44 +252,44 @@ mod tests {
     }
 
     #[test]
-    fn blurt_dir_ends_with_dot_blurt() {
-        let dir = blurt_dir();
-        assert!(dir.ends_with(".blurt"));
+    fn mouthpipe_dir_ends_with_dot_mouthpipe() {
+        let dir = mouthpipe_dir();
+        assert!(dir.ends_with(".mouthpipe"));
     }
 
     #[test]
-    fn jsonl_path_ends_with_blurts_jsonl() {
+    fn jsonl_path_ends_with_mouthpipes_jsonl() {
         let path = jsonl_path();
-        assert!(path.ends_with("blurts.jsonl"));
-        assert!(path.starts_with(blurt_dir()));
+        assert!(path.ends_with("mouthpipes.jsonl"));
+        assert!(path.starts_with(mouthpipe_dir()));
     }
 
     #[test]
     fn audio_dir_ends_with_audio() {
         let dir = audio_dir();
         assert!(dir.ends_with("audio"));
-        assert!(dir.starts_with(blurt_dir()));
+        assert!(dir.starts_with(mouthpipe_dir()));
     }
 
     #[test]
     fn vocab_path_ends_with_vocab_txt() {
         let path = vocab_path();
         assert!(path.ends_with("vocab.txt"));
-        assert!(path.starts_with(blurt_dir()));
+        assert!(path.starts_with(mouthpipe_dir()));
     }
 
     #[test]
     fn model_path_ends_with_model_filename() {
         let path = model_path();
         assert!(path.ends_with(MODEL_FILENAME));
-        assert!(path.starts_with(blurt_dir()));
+        assert!(path.starts_with(mouthpipe_dir()));
     }
 
     #[test]
     fn models_dir_ends_with_models() {
         let dir = models_dir();
         assert!(dir.ends_with("models"));
-        assert!(dir.starts_with(blurt_dir()));
+        assert!(dir.starts_with(mouthpipe_dir()));
     }
 
     #[test]
@@ -302,20 +302,20 @@ mod tests {
 
     #[test]
     fn ensure_dirs_creates_and_is_idempotent() {
-        let tmp = std::env::temp_dir().join("blurt_test_ensure_dirs");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_ensure_dirs");
         let _ = std::fs::remove_dir_all(&tmp);
-        let blurt = tmp.join(".blurt");
-        let audio = blurt.join("audio");
+        let mp = tmp.join(".mouthpipe");
+        let audio = mp.join("audio");
 
         // Use a scoped override: manually create the dirs since ensure_dirs
         // uses the real home directory. Instead, test create_dir_all directly.
         std::fs::create_dir_all(&audio).unwrap();
-        assert!(blurt.is_dir());
+        assert!(mp.is_dir());
         assert!(audio.is_dir());
 
         // Idempotent — second call doesn't fail
         std::fs::create_dir_all(&audio).unwrap();
-        assert!(blurt.is_dir());
+        assert!(mp.is_dir());
         assert!(audio.is_dir());
 
         let _ = std::fs::remove_dir_all(&tmp);
@@ -468,12 +468,12 @@ mod tests {
         let path = model_path();
         let parent = path.parent().unwrap();
         assert!(parent.ends_with("models"));
-        assert!(parent.starts_with(blurt_dir()));
+        assert!(parent.starts_with(mouthpipe_dir()));
     }
 
     #[test]
-    fn all_paths_under_blurt_dir() {
-        let base = blurt_dir();
+    fn all_paths_under_mouthpipe_dir() {
+        let base = mouthpipe_dir();
         assert!(jsonl_path().starts_with(&base));
         assert!(audio_dir().starts_with(&base));
         assert!(vocab_path().starts_with(&base));
@@ -520,19 +520,19 @@ mod tests {
     fn shortcut_path_ends_with_shortcut_txt() {
         let path = shortcut_path();
         assert!(path.ends_with("shortcut.txt"));
-        assert!(path.starts_with(blurt_dir()));
+        assert!(path.starts_with(mouthpipe_dir()));
     }
 
     #[test]
     fn load_shortcut_missing_file() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_missing.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_missing.txt");
         let _ = std::fs::remove_file(&tmp);
         assert!(load_shortcut(&tmp).is_none());
     }
 
     #[test]
     fn load_shortcut_empty_file() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_empty.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_empty.txt");
         std::fs::write(&tmp, "").unwrap();
         assert!(load_shortcut(&tmp).is_none());
         let _ = std::fs::remove_file(&tmp);
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn load_shortcut_single_key() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_single.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_single.txt");
         std::fs::write(&tmp, "ctrl\n").unwrap();
         assert_eq!(load_shortcut(&tmp), Some(vec!["ctrl".to_string()]));
         let _ = std::fs::remove_file(&tmp);
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn load_shortcut_chord() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_chord.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_chord.txt");
         std::fs::write(&tmp, "cmd+shift\n").unwrap();
         assert_eq!(
             load_shortcut(&tmp),
@@ -559,7 +559,7 @@ mod tests {
 
     #[test]
     fn load_shortcut_case_insensitive() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_case.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_case.txt");
         std::fs::write(&tmp, "CMD+Shift\n").unwrap();
         assert_eq!(
             load_shortcut(&tmp),
@@ -570,7 +570,7 @@ mod tests {
 
     #[test]
     fn save_load_roundtrip() {
-        let tmp = std::env::temp_dir().join("blurt_test_shortcut_roundtrip.txt");
+        let tmp = std::env::temp_dir().join("mouthpipe_test_shortcut_roundtrip.txt");
         let keys = vec!["cmd".to_string(), "shift".to_string()];
         save_shortcut(&tmp, &keys);
         assert_eq!(load_shortcut(&tmp), Some(keys));

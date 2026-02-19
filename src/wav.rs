@@ -12,11 +12,11 @@ fn f32_to_i16(sample: f32) -> i16 {
     (sample * 32767.0) as i16
 }
 
-/// Returns the audio directory path (`~/.blurt/audio/`).
+/// Returns the audio directory path (`~/.mouthpipe/audio/`).
 fn audio_dir() -> PathBuf {
     dirs::home_dir()
         .expect("home directory not found")
-        .join(".blurt")
+        .join(".mouthpipe")
         .join("audio")
 }
 
@@ -26,7 +26,7 @@ fn wav_filename() -> String {
     Utc::now().format("%Y%m%d_%H%M%S.wav").to_string()
 }
 
-/// Saves f32 audio samples as a 16-bit PCM WAV file to `~/.blurt/audio/`.
+/// Saves f32 audio samples as a 16-bit PCM WAV file to `~/.mouthpipe/audio/`.
 ///
 /// Returns the absolute path to the saved file.
 pub fn save_wav(samples: &[f32]) -> std::io::Result<PathBuf> {
@@ -78,7 +78,7 @@ mod tests {
     fn wav_round_trip() {
         let samples: Vec<f32> = vec![0.0, 0.5, -0.5, 1.0, -1.0, 0.25, -0.25];
 
-        let dir = std::env::temp_dir().join("blurt-test-wav");
+        let dir = std::env::temp_dir().join("mouthpipe-test-wav");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("round_trip.wav");
 
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn wav_empty_samples() {
-        let dir = std::env::temp_dir().join("blurt-test-wav");
+        let dir = std::env::temp_dir().join("mouthpipe-test-wav");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("empty.wav");
 
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn wav_header_matches_python_spec() {
-        let dir = std::env::temp_dir().join("blurt-test-wav-compat");
+        let dir = std::env::temp_dir().join("mouthpipe-test-wav-compat");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("compat.wav");
 
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn wav_sine_wave_round_trip() {
-        let dir = std::env::temp_dir().join("blurt-test-wav-sine");
+        let dir = std::env::temp_dir().join("mouthpipe-test-wav-sine");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sine.wav");
 
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn wav_large_file() {
-        let dir = std::env::temp_dir().join("blurt-test-wav-large");
+        let dir = std::env::temp_dir().join("mouthpipe-test-wav-large");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("large.wav");
 

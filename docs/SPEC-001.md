@@ -1,5 +1,5 @@
 ---
-title: "SPEC-001: Port Blurt to Rust"
+title: "SPEC-001: Port Mouthpipe to Rust"
 version: 1.1.0
 status: draft
 created: 2026-02-18
@@ -8,11 +8,11 @@ author: agent:architect
 plan: IMPL-001
 ---
 
-# SPEC-001: Port Blurt to Rust
+# SPEC-001: Port Mouthpipe to Rust
 
 ## Overview
 
-Blurt is an on-device speech-to-text tool for macOS Apple Silicon. The user holds a keyboard shortcut (right ⌘), speaks, releases, and the transcribed text is pasted at the cursor. Currently implemented as a single-file Python app (`blurt/__init__.py`, 557 lines) using MLX Whisper, sounddevice, pynput, and Rich.
+Mouthpipe is an on-device speech-to-text tool for macOS Apple Silicon. The user holds a keyboard shortcut (right ⌘), speaks, releases, and the transcribed text is pasted at the cursor. Currently implemented as a single-file Python app (`mouthpipe/__init__.py`, 557 lines) using MLX Whisper, sounddevice, pynput, and Rich.
 
 This specification covers a full port to Rust targeting:
 - Single static binary (no Python/pip runtime)
@@ -20,7 +20,7 @@ This specification covers a full port to Rust targeting:
 - Sub-100ms startup (vs ~2s Python import overhead)
 - Homebrew-installable distribution
 
-The Rust port must be **behaviorally identical** to the Python version — same hotkey, same paste mechanism, same file formats, same CLI interface — so that existing `~/.blurt/` data (JSONL logs, audio files, vocab.txt) is fully compatible.
+The Rust port must be **behaviorally identical** to the Python version — same hotkey, same paste mechanism, same file formats, same CLI interface — so that existing `~/.mouthpipe/` data (JSONL logs, audio files, vocab.txt) is fully compatible.
 
 ---
 
@@ -33,27 +33,27 @@ Role: Knowledge worker (developer, writer, support agent)
 Goals: Dictate text faster than typing, hands-free input for accessibility
 Constraints: macOS only, Apple Silicon, needs Accessibility permission for global hotkeys
 Daily workflow:
-  1. Launch blurt (or have it auto-start)
+  1. Launch mouthpipe (or have it auto-start)
   2. Hold right ⌘ while speaking
   3. Release — transcribed text appears at cursor in any app
   4. Occasionally manage vocab for domain-specific terms
-  5. Review past transcriptions via blurt log
+  5. Review past transcriptions via mouthpipe log
 ```
 
 ### Happy Path: Dictate a Sentence
 
 ```
-Preconditions: blurt running, Accessibility permission granted, mic available
+Preconditions: mouthpipe running, Accessibility permission granted, mic available
 Steps:
-  1. User holds right ⌘ → blurt plays "on" sound, shows "Listening..." spinner
+  1. User holds right ⌘ → mouthpipe plays "on" sound, shows "Listening..." spinner
   2. User speaks "Hello world" → audio captured at 16kHz mono
-  3. User releases right ⌘ → blurt plays "off" sound, shows "Transcribing..." spinner
+  3. User releases right ⌘ → mouthpipe plays "off" sound, shows "Transcribing..." spinner
   4. Whisper transcribes audio → "Hello world"
   5. Hallucination check passes (valid speech)
   6. Clipboard saved → text copied → ⌘V simulated → clipboard restored
   7. "Hello world" appears at cursor position
   8. Console shows: ✓ "Hello world" 342ms
-  9. Entry logged to ~/.blurt/blurts.jsonl
+  9. Entry logged to ~/.mouthpipe/mouthpipes.jsonl
 Postconditions: Text inserted, clipboard unchanged, log updated
 Failure modes: No mic (error message), silence (no paste), hallucination (filtered)
 ```
@@ -71,17 +71,17 @@ The system SHALL define the following compile-time constants matching the Python
 | `MODEL` | `ggml-large-v3-turbo` | whisper.cpp GGML format (equivalent to `mlx-community/whisper-large-v3-turbo`) |
 | `SAMPLE_RATE` | `16000` | Hz |
 | `CHANNELS` | `1` | Mono |
-| `BLURT_DIR` | `~/.blurt` | Via `dirs::home_dir()` |
-| `JSONL_PATH` | `~/.blurt/blurts.jsonl` | |
-| `AUDIO_DIR` | `~/.blurt/audio/` | |
-| `VOCAB_PATH` | `~/.blurt/vocab.txt` | |
+| `MOUTHPIPE_DIR` | `~/.mouthpipe` | Via `dirs::home_dir()` |
+| `JSONL_PATH` | `~/.mouthpipe/mouthpipes.jsonl` | |
+| `AUDIO_DIR` | `~/.mouthpipe/audio/` | |
+| `VOCAB_PATH` | `~/.mouthpipe/vocab.txt` | |
 | `SOUNDS_DIR` | Bundled in binary | Via `include_bytes!` (Python uses filesystem-relative `Path(__file__).parent / "sounds"`) |
 
 Trace: TEST-001
 
 ### REQ-002: Directory Management
 
-The system SHALL create `~/.blurt/` and `~/.blurt/audio/` on startup if they do not exist, equivalent to Python's `ensure_dirs()`. Both directories SHALL be created with default permissions via `mkdir -p` equivalent (Rust: `std::fs::create_dir_all`).
+The system SHALL create `~/.mouthpipe/` and `~/.mouthpipe/audio/` on startup if they do not exist, equivalent to Python's `ensure_dirs()`. Both directories SHALL be created with default permissions via `mkdir -p` equivalent (Rust: `std::fs::create_dir_all`).
 
 Trace: TEST-002
 
@@ -150,7 +150,7 @@ Trace: TEST-005, CON-001
 
 ### REQ-006: WAV File Writing
 
-The system SHALL save recorded audio as 16-bit PCM WAV files at 16kHz mono using the hound crate. Float32 samples SHALL be converted to i16 by multiplying by 32767 and casting (`(sample * 32767.0) as i16`). Files SHALL be saved to `~/.blurt/audio/YYYYMMDD_HHMMSS.wav` using UTC timestamps (matching Python's `ts.strftime('%Y%m%d_%H%M%S')`).
+The system SHALL save recorded audio as 16-bit PCM WAV files at 16kHz mono using the hound crate. Float32 samples SHALL be converted to i16 by multiplying by 32767 and casting (`(sample * 32767.0) as i16`). Files SHALL be saved to `~/.mouthpipe/audio/YYYYMMDD_HHMMSS.wav` using UTC timestamps (matching Python's `ts.strftime('%Y%m%d_%H%M%S')`).
 
 Trace: TEST-006
 
@@ -160,7 +160,7 @@ The system SHALL lazy-load the whisper.cpp model on first use, protected by a mo
 
 **If model is already loaded:** Return immediately.
 
-**If model is cached locally** (file exists at `~/.blurt/models/ggml-large-v3-turbo.bin`):
+**If model is cached locally** (file exists at `~/.mouthpipe/models/ggml-large-v3-turbo.bin`):
 1. Show a "Loading..." spinner
 2. Load the model from disk
 3. Perform a dummy transcription warmup (1 second of silence — 16000 zero-valued f32 samples, language="en" only)
@@ -168,7 +168,7 @@ The system SHALL lazy-load the whisper.cpp model on first use, protected by a mo
 
 **If model is NOT cached:**
 1. Print "Downloading model (~1.5 GB, first run only)..." in `accent` color
-2. Download the GGML model file to `~/.blurt/models/`
+2. Download the GGML model file to `~/.mouthpipe/models/`
 3. Load the model
 4. Perform a dummy transcription warmup (same as cached path)
 5. Print "Ready." in `ok` color
@@ -308,29 +308,29 @@ The system SHALL provide the following CLI commands. Argument parsing SHALL matc
 
 | Priority | Command | Description |
 |----------|---------|-------------|
-| 1 | `blurt --version` | Print `"blurt {version}"` via plain print (no styling), exit. Checked anywhere in args. |
-| 2 | `blurt help` / `blurt --help` / `blurt -h` | Show styled help text, exit |
-| 3 | `blurt log [-n N]` | Show last N transcriptions (default 20) |
-| 4 | `blurt vocab` | List vocab words |
-| 5 | `blurt add <word...>` | Add word/phrase to vocab. Phrase is constructed by joining all args after "add" with spaces (e.g., `blurt add MLX Whisper` → phrase `"MLX Whisper"`). Requires at least one word after "add". |
-| 6 | `blurt rm <word...>` | Remove word/phrase from vocab. Phrase is constructed by joining all args after "rm" with spaces. Requires at least one word after "rm". |
+| 1 | `mouthpipe --version` | Print `"mouthpipe {version}"` via plain print (no styling), exit. Checked anywhere in args. |
+| 2 | `mouthpipe help` / `mouthpipe --help` / `mouthpipe -h` | Show styled help text, exit |
+| 3 | `mouthpipe log [-n N]` | Show last N transcriptions (default 20) |
+| 4 | `mouthpipe vocab` | List vocab words |
+| 5 | `mouthpipe add <word...>` | Add word/phrase to vocab. Phrase is constructed by joining all args after "add" with spaces (e.g., `mouthpipe add MLX Whisper` → phrase `"MLX Whisper"`). Requires at least one word after "add". |
+| 6 | `mouthpipe rm <word...>` | Remove word/phrase from vocab. Phrase is constructed by joining all args after "rm" with spaces. Requires at least one word after "rm". |
 | 7 | Unknown command | If first arg does not start with `-`, print `"unknown command: {cmd}"` in red, show help, exit with code 1 |
-| 8 | `blurt` (no args) | Start listening mode |
+| 8 | `mouthpipe` (no args) | Start listening mode |
 
 If `add` or `rm` is given with no additional arguments, the command falls through to the unknown command handler (Python behavior due to `len(sys.argv) >= 3` guard).
 
 **Help text format** (Python's `show_help()`):
 ```
-  blurt — on-device speech-to-text for macOS    [bold accent]
+  mouthpipe — on-device speech-to-text for macOS    [bold accent]
 
   Usage:                                          [bold]
-    blurt                      start listening (hold shortcut to record)
-    blurt add <word/phrase>     add word to vocab for better recognition
-    blurt rm <word/phrase>      remove word from vocab
-    blurt vocab                 list vocab words
-    blurt log [-n N]            show recent transcriptions (default 20)
-    blurt help                  show this help
-    blurt --version             show version
+    mouthpipe                      start listening (hold shortcut to record)
+    mouthpipe add <word/phrase>     add word to vocab for better recognition
+    mouthpipe rm <word/phrase>      remove word from vocab
+    mouthpipe vocab                 list vocab words
+    mouthpipe log [-n N]            show recent transcriptions (default 20)
+    mouthpipe help                  show this help
+    mouthpipe --version             show version
 ```
 
 Trace: TEST-014
@@ -352,14 +352,14 @@ The system SHALL render terminal output matching the Python Rich-based UI:
 |-------|-------|
 | shortcut | Display name(s) from `_KEY_NAMES` map (e.g., "Right ⌘"), joined with "+" for multi-key |
 | model | Last segment after "/" split (e.g., "whisper-large-v3-turbo" from the full model path) |
-| log | Full path to JSONL file (e.g., `~/.blurt/blurts.jsonl` expanded) |
+| log | Full path to JSONL file (e.g., `~/.mouthpipe/mouthpipes.jsonl` expanded) |
 | audio | Full path to audio directory |
 | vocab | Full path to vocab file |
 
 **Stats line** (conditional — only shown if `hist_count > 0` or `vocab_count > 0`):
 - Format: `"  stats  {parts}"` where "stats" is in `accent` color
 - Parts joined with ` • ` (bullet separator):
-  - If `hist_count > 0`: `"{N} words"`, `"{N:.0f} avg wpm"`, `"{N} blurts"`
+  - If `hist_count > 0`: `"{N} words"`, `"{N:.0f} avg wpm"`, `"{N} mouthpipes"`
   - If `vocab_count > 0`: `"{N} vocab"`
 
 **Hint line:** `"  ctrl+c quit • hold shortcut to record"` in `dim` color, printed after stats.
@@ -384,14 +384,14 @@ Trace: TEST-015, ADR-003
 
 ### REQ-016: Vocabulary Management
 
-The system SHALL read/write `~/.blurt/vocab.txt` (one word/phrase per line). Operations:
+The system SHALL read/write `~/.mouthpipe/vocab.txt` (one word/phrase per line). Operations:
 
 - **`_load_vocab()`**: If file does not exist, return empty list (not an error). Otherwise, read file, strip outer whitespace, split by newlines, strip each line, filter out empty lines, return as vec.
 - **`_save_vocab(words)`**: If `words` is non-empty, write words joined by `"\n"` with a **trailing newline** (e.g., `"hello\nworld\n"`). If `words` is empty, write an **empty string** (zero bytes, NOT a single `"\n"`). This distinction is required for NFR-005 byte-level compatibility.
 - **`_vocab_prompt()`**: Load vocab. If empty, return `None`/`Option::None` (NOT an empty string). Otherwise, join words with `", "` and return.
-- **`add_vocab(phrase)`**: Call `ensure_dirs()` first (creates `~/.blurt/` if needed). Load vocab. If phrase already present, print `"Already in vocab: {phrase}"` in `dim` color and return. Otherwise, append phrase, save, print `"✓ Added: {phrase}"` (✓ in `ok` color).
+- **`add_vocab(phrase)`**: Call `ensure_dirs()` first (creates `~/.mouthpipe/` if needed). Load vocab. If phrase already present, print `"Already in vocab: {phrase}"` in `dim` color and return. Otherwise, append phrase, save, print `"✓ Added: {phrase}"` (✓ in `ok` color).
 - **`rm_vocab(phrase)`**: Do NOT call `ensure_dirs()`. Load vocab. If phrase not present, print `"Not in vocab: {phrase}"` in `dim` color and return. Otherwise, remove phrase, save, print `"✓ Removed: {phrase}"` (✓ in `ok` color).
-- **`show_vocab()`**: Always print the vocab file path first in `dim` color. If empty, print `"No vocab words yet. Add with: blurt add <word>"` in `dim` color and return. Otherwise, display themed table with 1-based index numbers (columns: `#` bold accent right-justified, `word / phrase`), then print `"{N} word(s)"` in `dim` color after the table.
+- **`show_vocab()`**: Always print the vocab file path first in `dim` color. If empty, print `"No vocab words yet. Add with: mouthpipe add <word>"` in `dim` color and return. Otherwise, display themed table with 1-based index numbers (columns: `#` bold accent right-justified, `word / phrase`), then print `"{N} word(s)"` in `dim` color after the table.
 
 File format SHALL be byte-compatible with the Python version (NFR-005).
 
@@ -402,7 +402,7 @@ Trace: TEST-016
 The system SHALL implement the main event loop matching Python's `main()`:
 
 1. Parse CLI arguments, dispatch subcommands (REQ-014 priority order)
-2. Verify macOS platform — if not macOS, print `"blurt requires macOS (uses pbcopy, osascript, and whisper.cpp for Apple Silicon)"` and exit with code 1
+2. Verify macOS platform — if not macOS, print `"mouthpipe requires macOS (uses pbcopy, osascript, and whisper.cpp for Apple Silicon)"` and exit with code 1
 3. Create directories via `ensure_dirs()` (REQ-002)
 4. Load stats from JSONL log via `load_stats()` (REQ-018)
 5. Initialize global `total_words` counter from historical stats
@@ -423,13 +423,13 @@ Trace: TEST-017
 
 ### REQ-018: JSONL Logging
 
-The system SHALL append one JSON object per line to `~/.blurt/blurts.jsonl` with fields:
+The system SHALL append one JSON object per line to `~/.mouthpipe/mouthpipes.jsonl` with fields:
 
 ```json
 {
   "ts": "2026-02-18T12:34:56.789012+00:00",
   "text": "transcribed text",
-  "audio": "/Users/x/.blurt/audio/20260218_123456.wav",
+  "audio": "/Users/x/.mouthpipe/audio/20260218_123456.wav",
   "duration_s": 3.45,
   "words": 5
 }
@@ -450,9 +450,9 @@ Field specifications:
 Both `load_stats()` and `show_log()` SHALL silently skip malformed JSON lines (catch parse errors, continue to next line).
 
 **`show_log(n)`** SHALL:
-1. If file does not exist, print `"No blurts yet."` in `dim` color and return
+1. If file does not exist, print `"No mouthpipes yet."` in `dim` color and return
 2. Read all entries, take last N
-3. If no valid entries, print `"No blurts yet."` in `dim` color and return
+3. If no valid entries, print `"No mouthpipes yet."` in `dim` color and return
 4. Display themed table (see REQ-015 for column spec)
 5. Time column: parse ISO timestamp, format as `YYYY-MM-DD HH:MM:SS`
 6. Duration column: format as `"{value}s"`
@@ -492,7 +492,7 @@ Trace: TEST-NFR-004, OBS-003
 
 ### NFR-005: Data Compatibility
 
-All file formats (JSONL, WAV, vocab.txt) SHALL be byte-level compatible with the Python version. A user SHALL be able to switch between Python and Rust versions using the same `~/.blurt/` directory without data loss. Specific compatibility requirements:
+All file formats (JSONL, WAV, vocab.txt) SHALL be byte-level compatible with the Python version. A user SHALL be able to switch between Python and Rust versions using the same `~/.mouthpipe/` directory without data loss. Specific compatibility requirements:
 
 - **vocab.txt**: Empty list → zero-byte file. Non-empty list → words joined by `"\n"` with trailing `"\n"`.
 - **JSONL**: Same field names, same value types, same timestamp format (`+00:00` not `Z`), same duration rounding (2 decimal places), absolute paths for audio field.
@@ -521,13 +521,13 @@ Trace: TEST-NFR-005
 - Requires C/C++ compilation (whisper.cpp) in build step
 - Model format differs from Python version (GGML vs MLX), requiring separate model download
 - Less "pure Rust" than candle approach
-- Model cache location changes: Python uses HuggingFace cache (`~/.cache/huggingface/`), Rust uses `~/.blurt/models/`
+- Model cache location changes: Python uses HuggingFace cache (`~/.cache/huggingface/`), Rust uses `~/.mouthpipe/models/`
 
-**Consequences:** Model cache moves to `~/.blurt/models/` with GGML format files. First-run experience includes model download (~1.5GB GGML file). Model existence check is a simple file-exists check on `~/.blurt/models/ggml-large-v3-turbo.bin` (vs Python's HuggingFace cache scan via `scan_cache_dir()`).
+**Consequences:** Model cache moves to `~/.mouthpipe/models/` with GGML format files. First-run experience includes model download (~1.5GB GGML file). Model existence check is a simple file-exists check on `~/.mouthpipe/models/ggml-large-v3-turbo.bin` (vs Python's HuggingFace cache scan via `scan_cache_dir()`).
 
 ### ADR-002: rdev over cocoa-rs for Global Hotkeys
 
-**Context:** Blurt needs to listen for keyboard events globally (even when not focused). Options: rdev (cross-platform input event library), cocoa-rs (direct macOS Cocoa bindings), or CGEvent tap via core-foundation.
+**Context:** Mouthpipe needs to listen for keyboard events globally (even when not focused). Options: rdev (cross-platform input event library), cocoa-rs (direct macOS Cocoa bindings), or CGEvent tap via core-foundation.
 
 **Decision:** Use rdev.
 
@@ -548,8 +548,8 @@ Trace: TEST-NFR-005
 **Decision:** Use crossterm directly (without ratatui).
 
 **Rationale:**
-- Blurt's UI is linear console output (print lines, spinners, tables), not a full-screen TUI application
-- crossterm provides ANSI styling, cursor control, and terminal size — sufficient for all Blurt UI needs
+- Mouthpipe's UI is linear console output (print lines, spinners, tables), not a full-screen TUI application
+- crossterm provides ANSI styling, cursor control, and terminal size — sufficient for all Mouthpipe UI needs
 - ratatui adds unnecessary complexity for non-interactive output
 - Smaller dependency footprint
 
@@ -559,7 +559,7 @@ Trace: TEST-NFR-005
 
 ### ADR-004: Single Binary Distribution via Homebrew Tap
 
-**Context:** Python version installs via pip (`pip install blurt`). Rust version can distribute as a static binary.
+**Context:** Python version installs via pip (`pip install mouthpipe`). Rust version can distribute as a static binary.
 
 **Decision:** Distribute via Homebrew tap with pre-built ARM64 binary.
 
@@ -672,7 +672,7 @@ Verified by: TEST-016
 | Test ID | Requirement | Description |
 |---------|-------------|-------------|
 | TEST-001 | REQ-001 | Config constants match expected values (SAMPLE_RATE=16000, CHANNELS=1, paths) |
-| TEST-002 | REQ-002 | `ensure_dirs` creates BLURT_DIR and AUDIO_DIR in temp dir; idempotent on second call |
+| TEST-002 | REQ-002 | `ensure_dirs` creates MOUTHPIPE_DIR and AUDIO_DIR in temp dir; idempotent on second call |
 | TEST-003 | REQ-003 | Theme colors resolve correctly for both "ocean" and "vapor" themes; all 5 roles present |
 | TEST-004 | REQ-004 | `start_recording` sets flag to true, prevents double-start (returns immediately if already recording) |
 | TEST-005 | REQ-005 | `stop_recording` clears flag, returns buffer; no-op if not recording |
@@ -688,7 +688,7 @@ Verified by: TEST-016
 | TEST-015 | REQ-015 | UI output contains expected strings: logo art, version, info labels, stats format, spinner text, confirmation format, preview truncation at 60 chars |
 | TEST-016 | REQ-016 | Vocab: load missing file→empty, load with words (strips/filters), save non-empty (trailing newline), save empty (zero bytes), prompt with words (comma-join), prompt empty→None, add new, add duplicate ("Already"), rm existing, rm missing ("Not in vocab"), show empty ("No vocab words yet"), show with words (path + table + count) |
 | TEST-017 | REQ-017 | Main loop state machine: startup sequence, recording state transitions (mock components) |
-| TEST-018 | REQ-018 | JSONL: write entry with all fields, read back and verify schema, load_stats computes correct totals/avg_wpm/count, load_stats skips bad JSON, show_log respects -n limit, show_log handles missing/empty file ("No blurts yet"), avg_wpm formula (total_words / (total_duration / 60)), zero-duration→avg_wpm=0 |
+| TEST-018 | REQ-018 | JSONL: write entry with all fields, read back and verify schema, load_stats computes correct totals/avg_wpm/count, load_stats skips bad JSON, show_log respects -n limit, show_log handles missing/empty file ("No mouthpipes yet"), avg_wpm formula (total_words / (total_duration / 60)), zero-duration→avg_wpm=0 |
 
 ### Integration Tests
 
@@ -722,7 +722,7 @@ Verified by: TEST-016
 | Signal ID | Type | Description |
 |-----------|------|-------------|
 | OBS-001 | Metric | Startup time (process launch to model ready) |
-| OBS-002 | Metric | Transcription latency per blurt (includes WAV save time) |
+| OBS-002 | Metric | Transcription latency per mouthpipe (includes WAV save time) |
 | OBS-003 | Metric | Peak RSS memory during transcription |
 | OBS-004 | Log | Each transcription logged to JSONL with duration and word count |
 

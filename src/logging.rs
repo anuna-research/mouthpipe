@@ -28,7 +28,7 @@ pub struct LogStats {
     pub count: u64,
 }
 
-/// Appends a JSONL log entry to `~/.blurt/blurts.jsonl`.
+/// Appends a JSONL log entry to `~/.mouthpipe/mouthpipes.jsonl`.
 pub fn append_entry(text: &str, audio_path: &Path, duration_s: f64, words: u64) {
     let ts = Utc::now().format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string();
     let duration_s = (duration_s * 100.0).round() / 100.0;
@@ -45,7 +45,7 @@ pub fn append_entry(text: &str, audio_path: &Path, duration_s: f64, words: u64) 
         .create(true)
         .append(true)
         .open(&path)
-        .expect("failed to open blurts.jsonl");
+        .expect("failed to open mouthpipes.jsonl");
 
     let mut line = serde_json::to_string(&entry).expect("failed to serialize log entry");
     line.push('\n');
@@ -98,7 +98,7 @@ pub fn delete_entry(path: &Path, text: &str) {
         if !content.is_empty() {
             content.push('\n');
         }
-        fs::write(path, content).expect("failed to rewrite blurts.jsonl");
+        fs::write(path, content).expect("failed to rewrite mouthpipes.jsonl");
     }
 }
 
@@ -129,14 +129,14 @@ pub fn show_log(n: usize) {
     let path = config::jsonl_path();
 
     if !path.exists() {
-        println!("{}", "No blurts yet.".with(theme.dim));
+        println!("{}", "No mouthpipes yet.".with(theme.dim));
         return;
     }
 
     let entries = read_entries(&path);
 
     if entries.is_empty() {
-        println!("{}", "No blurts yet.".with(theme.dim));
+        println!("{}", "No mouthpipes yet.".with(theme.dim));
         return;
     }
 
@@ -170,7 +170,7 @@ mod tests {
     use std::io::Write;
 
     fn temp_jsonl(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("blurt_test_logging");
+        let dir = std::env::temp_dir().join("mouthpipe_test_logging");
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }
@@ -180,7 +180,7 @@ mod tests {
         let entry = LogEntry {
             ts: "2026-02-18T12:34:56.789012+00:00".to_string(),
             text: "hello world".to_string(),
-            audio: "/Users/x/.blurt/audio/20260218_123456.wav".to_string(),
+            audio: "/Users/x/.mouthpipe/audio/20260218_123456.wav".to_string(),
             duration_s: 3.45,
             words: 2,
         };
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn read_entries_missing_file() {
-        let path = std::path::Path::new("/nonexistent/blurts.jsonl");
+        let path = std::path::Path::new("/nonexistent/mouthpipes.jsonl");
         let entries = read_entries(path);
         assert!(entries.is_empty());
     }
@@ -382,7 +382,7 @@ mod tests {
         let entry = LogEntry {
             ts: "2026-02-18T12:34:56.789012+00:00".to_string(),
             text: "transcribed text".to_string(),
-            audio: "/Users/x/.blurt/audio/20260218_123456.wav".to_string(),
+            audio: "/Users/x/.mouthpipe/audio/20260218_123456.wav".to_string(),
             duration_s: 3.45,
             words: 5,
         };
@@ -400,11 +400,11 @@ mod tests {
     #[test]
     fn python_compatible_jsonl_parses() {
         // Simulates a JSONL line written by the Python version
-        let python_json = r#"{"ts": "2026-02-18T12:34:56.789012+00:00", "text": "hello world", "audio": "/Users/x/.blurt/audio/20260218_123456.wav", "duration_s": 3.45, "words": 2}"#;
+        let python_json = r#"{"ts": "2026-02-18T12:34:56.789012+00:00", "text": "hello world", "audio": "/Users/x/.mouthpipe/audio/20260218_123456.wav", "duration_s": 3.45, "words": 2}"#;
         let entry: LogEntry = serde_json::from_str(python_json).unwrap();
         assert_eq!(entry.ts, "2026-02-18T12:34:56.789012+00:00");
         assert_eq!(entry.text, "hello world");
-        assert_eq!(entry.audio, "/Users/x/.blurt/audio/20260218_123456.wav");
+        assert_eq!(entry.audio, "/Users/x/.mouthpipe/audio/20260218_123456.wav");
         assert_eq!(entry.duration_s, 3.45);
         assert_eq!(entry.words, 2);
     }
@@ -416,7 +416,7 @@ mod tests {
         let entry = LogEntry {
             ts: "2026-02-18T12:34:56.789012+00:00".to_string(),
             text: "hello world".to_string(),
-            audio: "/Users/x/.blurt/audio/20260218_123456.wav".to_string(),
+            audio: "/Users/x/.mouthpipe/audio/20260218_123456.wav".to_string(),
             duration_s: 3.45,
             words: 2,
         };

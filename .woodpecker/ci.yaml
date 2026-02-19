@@ -1,0 +1,17 @@
+when:
+  - event: [push, pull_request]
+
+steps:
+  - name: check
+    image: rust:1-bookworm
+    commands:
+      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev
+      - rustup component add rustfmt clippy
+      - cargo fmt --check
+      - cargo clippy -- -D warnings
+
+  - name: test
+    image: rust:1-bookworm
+    commands:
+      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev
+      - cargo test --verbose

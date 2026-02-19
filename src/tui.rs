@@ -24,11 +24,11 @@ use crate::ring::RingState;
 
 // REQ-015: Terminal UI (ratatui)
 
-/// ASCII art logo for "BLURT" (3 lines).
+/// ASCII art logo for "MOUTHPIPE" (3 lines).
 const LOGO: [&str; 3] = [
-    "░█▀▄░█░░░█░█░█▀▄░▀█▀",
-    "░█▀▄░█░░░█░█░█▀▄░░█░",
-    "░▀▀░░▀▀▀░▀▀▀░▀░▀░░▀░",
+    "░█▄░▄█░█▀█░█░█░▀█▀░█░█░█▀▄░▀█▀░█▀▄░█▀▀",
+    "░█░█░█░█░█░█░█░░█░░█▀█░█▀░░░█░░█▀░░█▀░",
+    "░▀░░░▀░▀▀▀░▀▀▀░░▀░░▀░▀░▀░░░░▀░░▀░░░▀▀▀",
 ];
 
 /// Loading: scanning bar (bounces left-to-right).
@@ -170,7 +170,7 @@ const SHORTCUT_OPTIONS: [(&str, &[&str]); 6] = [
 pub struct Stats {
     pub total_words: u64,
     pub avg_wpm: f64,
-    pub blurt_count: u64,
+    pub mouthpipe_count: u64,
     pub vocab_count: usize,
 }
 
@@ -322,7 +322,8 @@ pub fn run_app(
                         if let Some(ref mut ring) = app.ring {
                             if let Some(removed) = ring.remove_selected() {
                                 logging::delete_entry(&config::jsonl_path(), &removed);
-                                app.stats.blurt_count = app.stats.blurt_count.saturating_sub(1);
+                                app.stats.mouthpipe_count =
+                                    app.stats.mouthpipe_count.saturating_sub(1);
                             }
                             if ring.entries.is_empty() {
                                 app.ring = None;
@@ -530,7 +531,7 @@ pub fn run_app(
                     AppEvent::Transcription { text, latency_ms } => {
                         let words = text.split_whitespace().count() as u64;
                         app.stats.total_words += words;
-                        app.stats.blurt_count += 1;
+                        app.stats.mouthpipe_count += 1;
                         // Recalculate avg_wpm is complex; just update count for display
                         app.activity.push(ActivityEntry { text, latency_ms });
                         app.status = Status::Ready;
@@ -699,15 +700,15 @@ fn draw_banner(
 
 /// Draws the stats line.
 fn draw_stats(f: &mut ratatui::Frame, area: Rect, app: &App, dim: Color) {
-    if app.stats.blurt_count == 0 && app.stats.vocab_count == 0 {
+    if app.stats.mouthpipe_count == 0 && app.stats.vocab_count == 0 {
         return;
     }
 
     let mut parts = Vec::new();
-    if app.stats.blurt_count > 0 {
+    if app.stats.mouthpipe_count > 0 {
         parts.push(format!("{} words", app.stats.total_words));
         parts.push(format!("{:.0} avg wpm", app.stats.avg_wpm));
-        parts.push(format!("{} blurts", app.stats.blurt_count));
+        parts.push(format!("{} mouthpipes", app.stats.mouthpipe_count));
     }
     if app.stats.vocab_count > 0 {
         parts.push(format!("{} vocab", app.stats.vocab_count));
@@ -1200,7 +1201,7 @@ pub fn model_display_name(model: &str) -> String {
         .to_string()
 }
 
-/// A log entry for display in the table (used by non-interactive `blurt log` command).
+/// A log entry for display in the table (used by non-interactive `mouthpipe log` command).
 pub struct LogEntry {
     pub time: String,
     pub text: String,
@@ -1208,12 +1209,12 @@ pub struct LogEntry {
     pub words: u64,
 }
 
-/// Prints a themed log table (non-interactive, for `blurt log` command).
+/// Prints a themed log table (non-interactive, for `mouthpipe log` command).
 pub fn print_log_table(theme: &Theme, entries: &[LogEntry]) {
     use crossterm::style::{Attribute, Stylize};
 
     if entries.is_empty() {
-        println!("{}", "No blurts yet.".with(theme.dim));
+        println!("{}", "No mouthpipes yet.".with(theme.dim));
         return;
     }
 
@@ -1355,32 +1356,32 @@ mod tests {
         let stats = Stats {
             total_words: 0,
             avg_wpm: 0.0,
-            blurt_count: 0,
+            mouthpipe_count: 0,
             vocab_count: 0,
         };
-        assert_eq!(stats.blurt_count, 0);
+        assert_eq!(stats.mouthpipe_count, 0);
         assert_eq!(stats.vocab_count, 0);
     }
 
     #[test]
-    fn stats_format_with_blurts() {
+    fn stats_format_with_mouthpipes() {
         let stats = Stats {
             total_words: 150,
             avg_wpm: 120.0,
-            blurt_count: 10,
+            mouthpipe_count: 10,
             vocab_count: 0,
         };
         let mut parts = Vec::new();
-        if stats.blurt_count > 0 {
+        if stats.mouthpipe_count > 0 {
             parts.push(format!("{} words", stats.total_words));
             parts.push(format!("{:.0} avg wpm", stats.avg_wpm));
-            parts.push(format!("{} blurts", stats.blurt_count));
+            parts.push(format!("{} mouthpipes", stats.mouthpipe_count));
         }
         if stats.vocab_count > 0 {
             parts.push(format!("{} vocab", stats.vocab_count));
         }
         let result = parts.join(" • ");
-        assert_eq!(result, "150 words • 120 avg wpm • 10 blurts");
+        assert_eq!(result, "150 words • 120 avg wpm • 10 mouthpipes");
     }
 
     #[test]
@@ -1388,14 +1389,14 @@ mod tests {
         let stats = Stats {
             total_words: 0,
             avg_wpm: 0.0,
-            blurt_count: 0,
+            mouthpipe_count: 0,
             vocab_count: 5,
         };
         let mut parts = Vec::new();
-        if stats.blurt_count > 0 {
+        if stats.mouthpipe_count > 0 {
             parts.push(format!("{} words", stats.total_words));
             parts.push(format!("{:.0} avg wpm", stats.avg_wpm));
-            parts.push(format!("{} blurts", stats.blurt_count));
+            parts.push(format!("{} mouthpipes", stats.mouthpipe_count));
         }
         if stats.vocab_count > 0 {
             parts.push(format!("{} vocab", stats.vocab_count));
@@ -1409,20 +1410,20 @@ mod tests {
         let stats = Stats {
             total_words: 200,
             avg_wpm: 145.0,
-            blurt_count: 15,
+            mouthpipe_count: 15,
             vocab_count: 3,
         };
         let mut parts = Vec::new();
-        if stats.blurt_count > 0 {
+        if stats.mouthpipe_count > 0 {
             parts.push(format!("{} words", stats.total_words));
             parts.push(format!("{:.0} avg wpm", stats.avg_wpm));
-            parts.push(format!("{} blurts", stats.blurt_count));
+            parts.push(format!("{} mouthpipes", stats.mouthpipe_count));
         }
         if stats.vocab_count > 0 {
             parts.push(format!("{} vocab", stats.vocab_count));
         }
         let result = parts.join(" • ");
-        assert_eq!(result, "200 words • 145 avg wpm • 15 blurts • 3 vocab");
+        assert_eq!(result, "200 words • 145 avg wpm • 15 mouthpipes • 3 vocab");
     }
 
     #[test]
@@ -1512,7 +1513,7 @@ mod tests {
             Stats {
                 total_words: 0,
                 avg_wpm: 0.0,
-                blurt_count: 0,
+                mouthpipe_count: 0,
                 vocab_count: 0,
             },
             "0.1.0".to_string(),

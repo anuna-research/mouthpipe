@@ -164,25 +164,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blurt"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clap",
- "cpal",
- "crossterm 0.29.0",
- "ctrlc",
- "dirs",
- "hound",
- "ratatui",
- "rdev",
- "serde",
- "serde_json",
- "ureq",
- "whisper-rs",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1143,6 +1124,25 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mouthpipe"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "cpal",
+ "crossterm 0.29.0",
+ "ctrlc",
+ "dirs",
+ "hound",
+ "ratatui",
+ "rdev",
+ "serde",
+ "serde_json",
+ "ureq",
+ "whisper-rs",
 ]
 
 [[package]]
