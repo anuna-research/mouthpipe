@@ -5,7 +5,7 @@ steps:
   - name: check
     image: rust:1-bookworm
     commands:
-      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev
+      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev libclang-dev
       - rustup component add rustfmt clippy
       - cargo fmt --check
       - cargo clippy -- -D warnings
@@ -13,5 +13,5 @@ steps:
   - name: test
     image: rust:1-bookworm
     commands:
-      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev
+      - apt-get update && apt-get install -y cmake pkg-config libasound2-dev libx11-dev libxtst-dev libclang-dev
       - cargo test --verbose
