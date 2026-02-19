@@ -318,6 +318,18 @@ pub fn run_app(
                         app.ring = None;
                         popup_active.store(false, Ordering::SeqCst);
                     }
+                    KeyCode::Char('d') | KeyCode::Delete => {
+                        if let Some(ref mut ring) = app.ring {
+                            if let Some(removed) = ring.remove_selected() {
+                                logging::delete_entry(&config::jsonl_path(), &removed);
+                                app.stats.blurt_count = app.stats.blurt_count.saturating_sub(1);
+                            }
+                            if ring.entries.is_empty() {
+                                app.ring = None;
+                                popup_active.store(false, Ordering::SeqCst);
+                            }
+                        }
+                    }
                     KeyCode::Esc => {
                         app.ring = None;
                         popup_active.store(false, Ordering::SeqCst);
@@ -911,7 +923,7 @@ fn draw_ring_popup(
 
     // Hint
     let hint = Paragraph::new(Line::from(Span::styled(
-        " ↑/↓ navigate • Enter copy • Esc",
+        " ↑/↓ navigate • Enter copy • d delete • Esc",
         Style::default().fg(dim),
     )));
     f.render_widget(hint, inner_chunks[1]);

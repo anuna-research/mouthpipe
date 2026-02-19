@@ -76,6 +76,32 @@ pub fn read_entries(path: &Path) -> Vec<LogEntry> {
     entries
 }
 
+/// Deletes the most recent entry matching `text` from the JSONL log.
+/// Rewrites the file without the matched line.
+pub fn delete_entry(path: &Path, text: &str) {
+    let file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return,
+    };
+
+    let reader = BufReader::new(file);
+    let mut lines: Vec<String> = reader.lines().map_while(Result::ok).collect();
+
+    // Find the last line whose text field matches, and remove it
+    if let Some(pos) = lines.iter().rposition(|line| {
+        serde_json::from_str::<LogEntry>(line)
+            .map(|e| e.text == text)
+            .unwrap_or(false)
+    }) {
+        lines.remove(pos);
+        let mut content = lines.join("\n");
+        if !content.is_empty() {
+            content.push('\n');
+        }
+        fs::write(path, content).expect("failed to rewrite blurts.jsonl");
+    }
+}
+
 /// Computes stats from the JSONL log: total_words, avg_wpm, count.
 pub fn load_stats() -> LogStats {
     let entries = read_entries(&config::jsonl_path());

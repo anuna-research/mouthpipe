@@ -35,6 +35,19 @@ impl RingState {
         self.entries.get(self.selected).map(|s| s.as_str())
     }
 
+    /// Removes the currently selected entry and adjusts the selection.
+    /// Returns the removed text, or None if empty.
+    pub fn remove_selected(&mut self) -> Option<String> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let removed = self.entries.remove(self.selected);
+        if self.selected >= self.entries.len() && self.selected > 0 {
+            self.selected -= 1;
+        }
+        Some(removed)
+    }
+
     /// Returns the start index of the visible window.
     pub fn window_start(&self) -> usize {
         let total = self.entries.len();
