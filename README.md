@@ -71,6 +71,10 @@ All data is stored in `~/.mouthpipe/`:
 - Accessibility permission for global hotkey
 - ~1.5 GB disk space for the Whisper model
 
+## Credits
+
+Ported from [blurt](https://github.com/satyaborg/blurt) by [@satyaborg](https://github.com/satyaborg) — motivation was to add features and ship a portable binary.
+
 ## License
 
 MIT
