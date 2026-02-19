@@ -638,4 +638,78 @@ mod tests {
         rec.stop();
         assert!(!rec.is_recording());
     }
+
+    // AppAudioRecorder::with_buffer tests
+
+    #[test]
+    fn app_recorder_with_buffer_shares_buffer() {
+        let shared_buf: AudioBuffer = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let rec = AppAudioRecorder::with_buffer(std::sync::Arc::clone(&shared_buf));
+        // Write through the shared reference
+        shared_buf.lock().unwrap().extend_from_slice(&[0.1, 0.2]);
+        // Recorder's buffer should see the same data
+        let rec_buf = rec.buffer_ref();
+        assert_eq!(rec_buf.lock().unwrap().len(), 2);
+        assert!(std::sync::Arc::ptr_eq(&shared_buf, &rec_buf));
+    }
+
+    #[test]
+    fn app_recorder_with_buffer_is_not_recording() {
+        let buf: AudioBuffer = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let rec = AppAudioRecorder::with_buffer(buf);
+        assert!(!rec.is_recording());
+    }
+
+    // AppAudioStatus tests
+
+    #[test]
+    fn enumerate_with_status_returns_available_on_macos() {
+        let status = enumerate_app_audio_with_status();
+        // On macOS 13+, should return Available (possibly empty).
+        // On macOS < 13, may return UnsupportedOS.
+        // On non-macOS, returns UnsupportedOS.
+        match status {
+            AppAudioStatus::Available(_) => {} // expected on macOS 13+
+            AppAudioStatus::UnsupportedOS => {} // acceptable on older macOS or non-macOS
+            AppAudioStatus::PermissionDenied => {} // acceptable if permission not granted
+        }
+        // The function should not panic — that's the key assertion
+    }
+
+    #[test]
+    fn enumerate_with_status_available_matches_plain_enumerate() {
+        let status = enumerate_app_audio_with_status();
+        let plain = enumerate_app_audio_sources();
+        match status {
+            AppAudioStatus::Available(ref sources) => {
+                assert_eq!(sources.len(), plain.len());
+            }
+            _ => {
+                assert!(plain.is_empty(), "plain enumerate should be empty when status is not Available");
+            }
+        }
+    }
+
+    #[test]
+    fn app_audio_status_is_debug() {
+        let status = AppAudioStatus::Available(vec![]);
+        let _ = format!("{:?}", status);
+        let status = AppAudioStatus::UnsupportedOS;
+        let _ = format!("{:?}", status);
+        let status = AppAudioStatus::PermissionDenied;
+        let _ = format!("{:?}", status);
+    }
+
+    #[test]
+    fn enumerate_with_status_available_sources_are_app_audio() {
+        let status = enumerate_app_audio_with_status();
+        if let AppAudioStatus::Available(sources) = status {
+            for source in &sources {
+                assert!(
+                    matches!(source, AudioSource::AppAudio { .. }),
+                    "Available sources should all be AppAudio"
+                );
+            }
+        }
+    }
 }

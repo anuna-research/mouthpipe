@@ -631,4 +631,79 @@ mod tests {
         assert!(!rec.is_recording());
         assert!(matches!(rec.source(), AudioSource::AppAudio { .. }));
     }
+
+    #[test]
+    fn set_source_is_noop_while_recording() {
+        let mut rec = AudioRecorder::new(AudioSource::DefaultInput);
+        // Simulate recording state by setting the flag directly
+        *rec.recording.lock().unwrap() = true;
+        rec.set_source(AudioSource::InputDevice {
+            name: "Other".to_string(),
+            device_id: "other-id".to_string(),
+        });
+        // Source should be unchanged because we were "recording"
+        assert_eq!(*rec.source(), AudioSource::DefaultInput);
+        // Cleanup: clear recording flag
+        *rec.recording.lock().unwrap() = false;
+    }
+
+    #[test]
+    fn set_source_changes_after_recording_stops() {
+        let mut rec = AudioRecorder::new(AudioSource::DefaultInput);
+        // Simulate recording then stopping
+        *rec.recording.lock().unwrap() = true;
+        rec.set_source(AudioSource::InputDevice {
+            name: "Mic".to_string(),
+            device_id: "mic-id".to_string(),
+        });
+        assert_eq!(*rec.source(), AudioSource::DefaultInput); // unchanged while recording
+        *rec.recording.lock().unwrap() = false;
+        rec.set_source(AudioSource::InputDevice {
+            name: "Mic".to_string(),
+            device_id: "mic-id".to_string(),
+        });
+        assert!(matches!(rec.source(), AudioSource::InputDevice { .. })); // changed after stop
+    }
+
+    #[test]
+    fn set_source_preserves_buffer_identity_after_change() {
+        let rec = AudioRecorder::new(AudioSource::DefaultInput);
+        let buf_before = rec.buffer_ref();
+        // Buffer should still be the same Arc after construction
+        let mut rec = rec;
+        rec.set_source(AudioSource::InputDevice {
+            name: "Mic".to_string(),
+            device_id: "mic-id".to_string(),
+        });
+        let buf_after = rec.buffer_ref();
+        assert!(Arc::ptr_eq(&buf_before, &buf_after));
+    }
+
+    #[test]
+    fn enumerate_input_device_ids_are_non_empty() {
+        let sources = enumerate_input_devices();
+        for source in &sources {
+            if let AudioSource::InputDevice { device_id, .. } = source {
+                assert!(!device_id.is_empty(), "device_id must not be empty");
+            }
+        }
+    }
+
+    #[test]
+    fn enumerate_default_is_default_input() {
+        let sources = enumerate_input_devices();
+        assert!(!sources.is_empty());
+        assert_eq!(sources[0], AudioSource::DefaultInput);
+    }
+
+    #[test]
+    fn start_with_nonexistent_device_resets_recording_flag() {
+        let mut rec = AudioRecorder::new(AudioSource::InputDevice {
+            name: "Nonexistent Device".to_string(),
+            device_id: "device-that-does-not-exist-xyz".to_string(),
+        });
+        let result = rec.start();
+        assert!(result.is_err());
+        assert!(!rec.is_recording(), "recording flag should be reset on failure");
+    }
 }
