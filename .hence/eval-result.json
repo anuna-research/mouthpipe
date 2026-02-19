@@ -3,26 +3,23 @@
   "confidence": 1.0,
   "exit_code": 0,
   "diff_summary": {
-    "files_changed": 5,
-    "insertions": 199,
-    "deletions": 5,
+    "files_changed": 2,
+    "insertions": 244,
+    "deletions": 0,
     "file_list": [
-      ".github/workflows/ci.yml",
-      ".github/workflows/release.yml",
-      ".hence/context-manifest.json",
-      "Formula/blurt.rb",
-      "README.md"
+      "src/audio_source.rs",
+      "src/main.rs"
     ],
-    "dirty_files": 0
+    "dirty_files": 1
   },
   "learnings": [
     {
-      "key": "task-packaging-changes",
-      "content": "Modified 5 files (+199, -5): .github/workflows/ci.yml, .github/workflows/release.yml, .hence/context-manifest.json, Formula/blurt.rb, README.md",
+      "key": "task-audio-source-types-changes",
+      "content": "Modified 2 files (+244, -0): src/audio_source.rs, src/main.rs",
       "memory_type": "episodic",
       "confidence": 0.8
     }
   ],
-  "branch_name": "hence/packaging-v1",
-  "evaluated_at": "2026-02-18T10:25:51Z"
+  "branch_name": "hence/audio-source-types-v1",
+  "evaluated_at": "2026-02-19T01:36:00Z"
 }
