@@ -8,11 +8,13 @@ use rdev::{Event, EventType, Key, listen};
 // REQ-011: Accessibility Permission
 
 // macOS Accessibility API — triggers the native permission prompt
+#[cfg(target_os = "macos")]
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
 }
 
+#[cfg(target_os = "macos")]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kAXTrustedCheckOptionPrompt: *const std::ffi::c_void;
@@ -33,6 +35,7 @@ unsafe extern "C" {
 /// Checks whether the process has accessibility permission.
 /// If `prompt` is true and permission is not granted, shows the native macOS
 /// dialog asking the user to enable it in System Settings.
+#[cfg(target_os = "macos")]
 pub fn check_accessibility(prompt: bool) -> bool {
     unsafe {
         if !prompt {
@@ -53,6 +56,12 @@ pub fn check_accessibility(prompt: bool) -> bool {
         CFRelease(options);
         trusted
     }
+}
+
+/// Stub for non-macOS platforms.
+#[cfg(not(target_os = "macos"))]
+pub fn check_accessibility(_prompt: bool) -> bool {
+    true
 }
 
 /// Default shortcut: right Command held.
