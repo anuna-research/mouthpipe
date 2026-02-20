@@ -1,9 +1,11 @@
 use std::io::{Read as _, Write};
+use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use crate::config;
+use crate::tui::{AppEvent, Status};
 
 // REQ-007: Whisper Model Loading
 // REQ-008: Transcription
@@ -48,7 +50,11 @@ impl std::error::Error for TranscribeError {}
 /// Streams the response body in 8 KB chunks to a `.bin.part` temp file,
 /// then atomically renames to the final path on success.
 /// Cleans up the temp file on any error.
-fn download_model(dest: &std::path::Path) -> Result<(), TranscribeError> {
+/// Sends `DownloadProgress` events via `tx` approximately every 1 MB.
+fn download_model(
+    dest: &std::path::Path,
+    tx: Option<&Sender<AppEvent>>,
+) -> Result<(), TranscribeError> {
     let part_path = dest.with_extension("bin.part");
 
     let result = (|| -> Result<(), TranscribeError> {
@@ -56,11 +62,18 @@ fn download_model(dest: &std::path::Path) -> Result<(), TranscribeError> {
             .call()
             .map_err(|e| TranscribeError::DownloadFailed(format!("{e}")))?;
 
+        let total: u64 = resp
+            .header("Content-Length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+
         let mut file = std::fs::File::create(&part_path)
             .map_err(|e| TranscribeError::DownloadFailed(format!("create temp file: {e}")))?;
 
         let mut reader = resp.into_reader();
         let mut buf = [0u8; 8192];
+        let mut downloaded: u64 = 0;
+        let mut last_reported: u64 = 0;
         loop {
             let n = reader
                 .read(&mut buf)
@@ -70,6 +83,25 @@ fn download_model(dest: &std::path::Path) -> Result<(), TranscribeError> {
             }
             file.write_all(&buf[..n])
                 .map_err(|e| TranscribeError::DownloadFailed(format!("write: {e}")))?;
+
+            downloaded += n as u64;
+            if downloaded - last_reported >= 1_048_576 {
+                if let Some(tx) = tx {
+                    let _ = tx.send(AppEvent::DownloadProgress {
+                        bytes: downloaded,
+                        total,
+                    });
+                }
+                last_reported = downloaded;
+            }
+        }
+
+        // Send final progress
+        if let Some(tx) = tx {
+            let _ = tx.send(AppEvent::DownloadProgress {
+                bytes: downloaded,
+                total,
+            });
         }
 
         file.flush()
@@ -108,9 +140,9 @@ impl WhisperModel {
 
     /// Lazy-loads the whisper model if not already loaded.
     ///
-    /// Shows a "Loading..." spinner while loading, performs a warmup
-    /// transcription on 1 second of silence, then prints "Ready." in ok color.
-    pub fn load_model(&self) -> Result<(), TranscribeError> {
+    /// If `tx` is provided, sends `StatusChange(Downloading)` and `DownloadProgress`
+    /// events during model download (first run only).
+    pub fn load_model(&self, tx: Option<&Sender<AppEvent>>) -> Result<(), TranscribeError> {
         let mut guard = self.ctx.lock().unwrap();
         if guard.is_some() {
             return Ok(());
@@ -119,9 +151,11 @@ impl WhisperModel {
         let model_path = config::model_path();
 
         if !model_path.exists() {
-            eprintln!("Downloading model (~1.5 GB, first run only)...");
+            if let Some(tx) = tx {
+                let _ = tx.send(AppEvent::StatusChange(Status::Downloading));
+            }
             config::ensure_dirs();
-            download_model(&model_path)?;
+            download_model(&model_path, tx)?;
         }
 
         // Suppress whisper.cpp/ggml C-level debug output.
@@ -319,7 +353,7 @@ mod tests {
         //   - Err(InferenceFailed) if download succeeds but load fails
         // It should NEVER be Err(ModelNotFound).
         let model = WhisperModel::new();
-        let result = model.load_model();
+        let result = model.load_model(None);
         if let Err(TranscribeError::ModelNotFound(msg)) = &result {
             panic!("should not get ModelNotFound with auto-download, got: {msg}");
         }

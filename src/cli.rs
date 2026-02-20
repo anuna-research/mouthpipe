@@ -277,7 +277,7 @@ fn spawn_model_loader(model: Arc<WhisperModel>, tx: Sender<AppEvent>) {
     std::thread::Builder::new()
         .name("model-prewarm".to_string())
         .spawn(move || {
-            if let Err(e) = model.load_model() {
+            if let Err(e) = model.load_model(Some(&tx)) {
                 let _ = tx.send(AppEvent::Error(format!("model load error: {e}")));
                 return;
             }
@@ -452,7 +452,7 @@ fn stop_recording(
     let _ = tx.send(AppEvent::StatusChange(Status::Transcribing));
 
     // Lazy-load model fallback
-    if let Err(e) = model.load_model() {
+    if let Err(e) = model.load_model(None) {
         let _ = tx.send(AppEvent::Error(format!("model error: {e}")));
         return;
     }

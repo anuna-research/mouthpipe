@@ -69,6 +69,8 @@ pub enum AppEvent {
     Tick,
     /// Status changed.
     StatusChange(Status),
+    /// Download progress update.
+    DownloadProgress { bytes: u64, total: u64 },
     /// Transcription completed.
     Transcription { text: String, latency_ms: u64 },
     /// Error message.
@@ -81,6 +83,7 @@ pub enum AppEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Loading,
+    Downloading,
     Ready,
     Listening,
     Transcribing,
@@ -247,6 +250,8 @@ pub struct App {
     pub vocab_popup: Option<VocabPopupState>,
     pub behaviour_popup: Option<BehaviourPopupState>,
     pub audio_source_popup: Option<AudioSourcePopupState>,
+    pub download_bytes: u64,
+    pub download_total: u64,
     theme: Theme,
 }
 
@@ -279,6 +284,8 @@ impl App {
             vocab_popup: None,
             behaviour_popup: None,
             audio_source_popup: None,
+            download_bytes: 0,
+            download_total: 0,
             theme,
         }
     }
@@ -637,6 +644,7 @@ pub fn run_app(
                 match event {
                     AppEvent::Tick => {
                         if app.status == Status::Loading
+                            || app.status == Status::Downloading
                             || app.status == Status::Listening
                             || app.status == Status::Transcribing
                         {
@@ -656,6 +664,10 @@ pub fn run_app(
                         if status != Status::Ready {
                             app.status_msg = None;
                         }
+                    }
+                    AppEvent::DownloadProgress { bytes, total } => {
+                        app.download_bytes = bytes;
+                        app.download_total = total;
                     }
                     AppEvent::Transcription { text, latency_ms } => {
                         let words = text.split_whitespace().count() as u64;
@@ -872,6 +884,23 @@ fn draw_status(
         Status::Loading => {
             let frame = LOADING_FRAMES[app.spinner_frame % LOADING_FRAMES.len()];
             (frame.to_string(), "Loading...".to_string(), accent)
+        }
+        Status::Downloading => {
+            let frame = LOADING_FRAMES[app.spinner_frame % LOADING_FRAMES.len()];
+            let progress = if app.download_total > 0 {
+                let mb = app.download_bytes / (1024 * 1024);
+                let total_mb = app.download_total / (1024 * 1024);
+                let pct = (app.download_bytes as f64 / app.download_total as f64 * 100.0) as u64;
+                if total_mb >= 1024 {
+                    let total_gb = app.download_total as f64 / (1024.0 * 1024.0 * 1024.0);
+                    format!("Downloading model... {mb} MB / {total_gb:.1} GB ({pct}%)")
+                } else {
+                    format!("Downloading model... {mb} MB / {total_mb} MB ({pct}%)")
+                }
+            } else {
+                "Downloading model...".to_string()
+            };
+            (frame.to_string(), progress, accent)
         }
         Status::Ready => {
             if let Some(ref msg) = app.status_msg {
