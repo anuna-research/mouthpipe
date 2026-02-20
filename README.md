@@ -21,14 +21,7 @@ Powered by [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (Metal-accele
 ## Install
 
 ```bash
-curl -fsSL https://files.anuna.io/mouthpipe/latest/install.sh | bash
-```
-
-Or via Homebrew:
-
-```bash
-brew tap anuna/mouthpipe
-brew install mouthpipe
+curl -fsSL http://files.anuna.io/mouthpipe/latest/install.sh | bash
 ```
 
 Or build from source:
